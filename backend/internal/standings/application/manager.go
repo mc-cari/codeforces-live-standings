@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -15,6 +16,8 @@ type Config struct {
 	RetentionPeriod           time.Duration
 	MaxActiveContests         int
 }
+
+var ErrCapacity = errors.New("active contest capacity reached")
 
 type Manager struct {
 	repository Repository
@@ -69,6 +72,14 @@ func (manager *Manager) Restore(ctx context.Context) error {
 }
 
 func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, error) {
+	return manager.activate(ctx, id, false)
+}
+
+func (manager *Manager) ActivateRunning(ctx context.Context, id int) (*Session, bool, error) {
+	return manager.activate(ctx, id, true)
+}
+
+func (manager *Manager) activate(ctx context.Context, id int, runningOnly bool) (*Session, bool, error) {
 	manager.mu.Lock()
 	if manager.stopping {
 		manager.mu.Unlock()
@@ -82,7 +93,7 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 		case <-manager.life.Done():
 			return nil, false, context.Canceled
 		case <-pending:
-			return manager.Activate(ctx, id)
+			return manager.activate(ctx, id, runningOnly)
 		}
 	}
 	if session := manager.sessions[id]; session != nil {
@@ -98,7 +109,7 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 	}
 	if active >= manager.config.MaxActiveContests {
 		manager.mu.Unlock()
-		return nil, false, errors.New("active contest capacity reached")
+		return nil, false, ErrCapacity
 	}
 	manager.activating++
 	manager.pending[id] = make(chan struct{})
@@ -127,6 +138,9 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 		return nil, false, err
 	}
 	standings := initial.Standings
+	if runningOnly && !RunningPhase(standings.Contest.Phase) {
+		return nil, false, fmt.Errorf("contest is %s", standings.Contest.Phase)
+	}
 	stored := initial.Submissions
 	if manager.repository != nil {
 		if err := manager.repository.SaveContest(standings.Contest, time.Now()); err != nil {
@@ -235,4 +249,22 @@ func (manager *Manager) Stop() {
 	for _, session := range sessions {
 		<-session.Stopped()
 	}
+}
+
+func RunningPhase(phase string) bool {
+	switch phase {
+	case "CODING", "PENDING_SYSTEM_TEST", "SYSTEM_TEST":
+		return true
+	}
+	return false
+}
+
+func (manager *Manager) Sessions() []*Session {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	result := make([]*Session, 0, len(manager.sessions))
+	for _, session := range manager.sessions {
+		result = append(result, session)
+	}
+	return result
 }

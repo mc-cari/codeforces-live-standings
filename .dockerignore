@@ -8,3 +8,11 @@
 **/.env.*
 .live-data
 .live-v3-data
+**/dist
+**/.astro
+**/test-results
+**/playwright-report
+.env
+.env.*
+**/*.sqlite*
+.impeccable

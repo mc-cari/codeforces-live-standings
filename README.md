@@ -254,3 +254,9 @@ from consistent official standings evidence and retain it when later evidence is
 missing or conflicting. Go persists its learned rule; live-v3 retains it for the
 worker lifetime. Defaults without usable evidence remain 10 minutes for public IDs
 and 20 for Gym IDs.
+
+## Automatic collection admin
+
+The separate Astro admin supports Off, Selected contests, and All public contests.
+See [admin deployment and development](docs/admin.md) for Cloudflare Access setup,
+local development, settings, collection behavior, and rollout checks.

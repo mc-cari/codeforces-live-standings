@@ -47,3 +47,7 @@ tries
 docs/performance/
 
 .live-v3-data/
+
+# Astro admin
+admin/dist/
+admin/.astro/

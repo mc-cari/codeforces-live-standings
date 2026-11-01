@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -76,6 +77,8 @@ type Session struct {
 	finishedPolls int
 	finished      bool
 	finishedAt    time.Time
+	lastPoll      time.Time
+	latestError   string
 	stale         bool
 	stop          chan struct{}
 	stopped       chan struct{}
@@ -254,7 +257,7 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	}
 	if statusErr != nil || standingsErr != nil {
 		slog.Warn("contest poll incomplete", "contest", contestID, "status_error", statusErr, "standings_error", standingsErr)
-		session.markStale()
+		session.markStale(errors.Join(statusErr, standingsErr))
 		return true
 	}
 	finished := strings.EqualFold(standings.Contest.Phase, "FINISHED")
@@ -272,18 +275,20 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	revision, err := session.repository.BumpRevision(contestID, standings.Contest.Phase, readyToFinish, now)
 	if err != nil {
 		slog.Error("revision update failed", "error", err)
-		session.markStale()
+		session.markStale(err)
 		return true
 	}
 	session.mu.Lock()
 	wasStale := session.stale
 	session.stale = false
+	session.lastPoll = now
+	session.latestError = ""
 	session.revision = revision
 	session.mu.Unlock()
 	standingsChanged := previousStandings == nil || !reflect.DeepEqual(*previousStandings, standings)
 	contestChanged := !reflect.DeepEqual(previousContest, standings.Contest)
 	if len(changed) > 0 || standingsChanged || contestChanged || wasStale {
-		session.broadcast(changed, wasStale)
+		session.broadcast(changed, wasStale || previousStandings == nil)
 	}
 	if readyToFinish {
 		session.mu.Lock()
@@ -336,9 +341,12 @@ func (session *Session) broadcast(changed map[int]struct{}, recovered bool) {
 	}
 }
 
-func (session *Session) markStale() {
+func (session *Session) markStale(err error) {
 	session.mu.Lock()
 	session.stale = true
+	if err != nil {
+		session.latestError = err.Error()
+	}
 	session.mu.Unlock()
 	session.broadcastState("stale")
 }
@@ -390,6 +398,8 @@ func (session *Session) runStreaming(ctx context.Context, source StreamingGatewa
 			session.revision++
 			session.entities = update.Entities
 			session.stale = false
+			session.lastPoll = time.Now()
+			session.latestError = ""
 			session.finished = update.Finished
 			if update.Finished {
 				session.entities = nil
@@ -410,7 +420,7 @@ func (session *Session) runStreaming(ctx context.Context, source StreamingGatewa
 		if err != nil {
 			slog.Warn("contest source disconnected", "contest", session.Contest().ID, "error", err)
 		}
-		session.markStale()
+		session.markStale(err)
 		select {
 		case <-ctx.Done():
 			return
@@ -497,4 +507,10 @@ func (session *Session) hacksIncompleteLocked() bool {
 	}
 
 	return false
+}
+
+func (session *Session) CollectionStatus() (string, time.Time, string) {
+	session.mu.RLock()
+	defer session.mu.RUnlock()
+	return session.healthStateLocked(), session.lastPoll, session.latestError
 }

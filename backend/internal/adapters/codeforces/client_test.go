@@ -2,6 +2,7 @@ package codeforces
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -162,18 +163,26 @@ func TestCancellationWhileQueuedDoesNotRecordAPICall(t *testing.T) {
 	}
 }
 
-func TestInitialUpdateKeepsStandingsWhenStatusFails(t *testing.T) {
+	}
+}
+
+func TestFetchHacksDiscardsTestAndJudgeProtocols(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/contest.standings" {
-			_, _ = io.WriteString(w, `{"status":"OK","result":{"contest":{"id":123,"phase":"CODING"},"problems":[],"rows":[]}}`)
-		} else {
-			http.Error(w, "temporary outage", http.StatusBadGateway)
+		if r.URL.Path != "/contest.hacks" || r.URL.Query().Get("contestId") != "566" {
+			t.Errorf("unexpected request: %s", r.URL)
 		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"OK","result":[{"id":160429,"creationTimeSeconds":1438275141,"hacker":{"members":[{"handle":"Misha100896"}]},"defender":{"members":[{"handle":"fruwajacybyk"}]},"problem":{"index":"F"},"verdict":"HACK_SUCCESSFUL","test":"private test","judgeProtocol":{"manual":true}}]}`))
 	}))
 	defer server.Close()
 	client := NewClient(server.URL+"/", server.Client(), 0)
-	got, err := client.InitialUpdate(t.Context(), 123)
-	if err != nil || got.Standings.Contest.ID != 123 || !got.Stale || len(got.Submissions) != 0 {
-		t.Fatalf("expected a stale standings view: %+v, %v", got, err)
+	hacks, err := client.FetchHacks(context.Background(), 566)
+	if err != nil || len(hacks) != 1 || hacks[0].ID != 160429 {
+		t.Fatalf("fetch: %v %#v", err, hacks)
 	}
-}
+	body, err := json.Marshal(hacks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "private test") || strings.Contains(string(body), "judgeProtocol") {
+		t.Fatal("hack test details retained")

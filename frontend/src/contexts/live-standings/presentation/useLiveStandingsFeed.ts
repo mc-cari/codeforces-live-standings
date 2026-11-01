@@ -1,3 +1,4 @@
+import { mergeHacks, selectsHack, hackCoverageIncomplete, type Hack } from '@/src/shared/domain/hacks';
 import { track } from '@/src/shared/telemetry/telemetry';
 import {
   useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction,
@@ -20,6 +21,8 @@ type LiveStandingsFeedOptions = {
 };
 
 export type LiveStandingsFeed = {
+  hacks: Hack[];
+  hacksIncomplete: boolean;
   submissions: Submission[];
   newSubmissionsCount: number;
   localStandings: Map<string, number> | undefined;
@@ -40,6 +43,18 @@ export const useLiveStandingsFeed = ({
   contestError,
   setContestInfo,
 }: LiveStandingsFeedOptions): LiveStandingsFeed => {
+  const hackSourceKey = JSON.stringify([contestId, userHandles]);
+  const [hackSource, setHackSource] = useState(hackSourceKey);
+  const [hacks, setHacks] = useState<Hack[]>([]);
+  const [hacksLoaded, setHacksLoaded] = useState(false);
+  if (hackSource !== hackSourceKey) {
+    setHackSource(hackSourceKey);
+    setHacks([]);
+    setHacksLoaded(false);
+  }
+  const [remoteHacksIncomplete, setRemoteHacksIncomplete] = useState(true);
+  const lastHackFetch = useRef({ key: '', time: 0 });
+  const finishedHackRetrySince = useRef<number | undefined>(undefined);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [newSubmissionsCount, setNewSubmissionsCount] = useState(0);
   const [localStandings, setLocalStandings] = useState<Map<string, number>>();
@@ -177,83 +192,6 @@ export const useLiveStandingsFeed = ({
     streamedSubmissionsRef.current = [];
 
     const applySnapshot = (snapshot: LiveSnapshot) => {
-      const snapshotSubmissions = snapshot.submissions;
-      streamedSubmissionsRef.current = snapshotSubmissions;
-      applyProjection(snapshot.standings, snapshotSubmissions, true, true);
-      setIsUpdateStale(snapshot.health?.state === 'stale');
-      if (snapshot.health?.state === 'finished') setIsContestFinished(true);
-      completeInitialLoad();
-    };
-    const applyPatch = (patch: LivePatch) => {
-      const current = new Map(streamedSubmissionsRef.current.map((submission) => [submission.id, submission]));
-      patch.submissionUpserts.forEach((submission) => current.set(submission.id, submission));
-      streamedSubmissionsRef.current = [...current.values()];
-      applyProjection(patch.standings, streamedSubmissionsRef.current, true, true);
-      completeInitialLoad();
-    };
-    const handleState = (state: string, contest?: LiveSnapshot['contest']) => {
-      if (contest) setContestInfo(contest);
-      if (state === 'stale') setIsUpdateStale(true);
-      if (state === 'finished') setIsContestFinished(true);
-    };
-    const connect = async () => {
-      try {
-        setLoadingStage('Connecting to live backend...');
-        await liveSseGateway.activate(contestId, controller.signal);
-        if (controller.signal.aborted) return;
-        source = liveSseGateway.connect(
-          contestId,
-          userHandles,
-          applySnapshot,
-          applyPatch,
-          handleState,
-          () => {
-            if (!hasLoadedInitialData.current) track({ kind: 'loading_failed', mode: 'live' });
-            setIsUpdateStale(true);
-          },
-        );
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          if (!hasLoadedInitialData.current) track({ kind: 'loading_failed', mode: 'live' });
-          setLoadingStage(error instanceof Error ? error.message : 'Unable to connect to live backend');
-          setIsUpdateStale(true);
-        }
-      }
-    };
-
-    connect();
-    return () => {
-      controller.abort();
-      source?.close();
-    };
-  }, [
-    applyProjection,
-    isContestReady,
-    contestError,
-    completeInitialLoad,
-    contestId,
-    contestType,
-    setContestInfo,
-    useLiveBackend,
-    userHandles,
-  ]);
-
-  useInterval(async () => {
-    setIsPaused(true);
-    if (contestId && userHandles.length > 0 && contestType) await fetchSubmissions();
-    setIsPaused(false);
-  }, useLiveBackend || isPaused || !isContestReady || isContestFinished ? null : delay);
-
-  return {
-    submissions,
-    newSubmissionsCount,
-    localStandings,
-    globalStandings,
-    isLoading,
-    loadingProgress,
-    loadingStage: contestError ?? loadingStage,
-    isPaused,
-    isContestFinished,
-    isUpdateStale,
-  };
-};
+      setHacks((previous) => mergeHacks(previous, snapshot.hacks || []));
+      setHacksLoaded(snapshot.hacksIncomplete !== undefined);
+      setRemoteHacksIncomplete(snapshot.hacksIncomplete ?? true);

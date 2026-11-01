@@ -271,4 +271,7 @@ func readEvent(t *testing.T, reader *bufio.Reader) map[string]string {
 	}
 }
 
-var _ application.PollingGateway = (*stagedGateway)(nil)
+
+func (gateway *stagedGateway) FetchHacks(context.Context, int) ([]domain.Hack, error) {
+	return nil, nil
+}

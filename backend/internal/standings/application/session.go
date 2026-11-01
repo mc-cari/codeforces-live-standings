@@ -54,3 +54,12 @@ type Subscription struct {
 }
 
 type Session struct {
+
+func (session *Session) pendingJudgingLocked() bool {
+	for _, submission := range session.submissions {
+		if submission.Author.ParticipantType != "PRACTICE" && submission.RelativeTimeSeconds >= 0 && submission.RelativeTimeSeconds <= session.contest.DurationSeconds && (submission.Verdict == "" || submission.Verdict == "TESTING" || submission.Verdict == "SUBMITTED") {
+			return true
+		}
+	}
+	return false
+}

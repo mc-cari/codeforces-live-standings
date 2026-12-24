@@ -9,10 +9,10 @@
 <body>
 <main>
 <h1>Shared sessions and supervised converter workers</h1>
-<p>Go restores retained views after restart and starts fresh workers for active contests. Both sources use the same persistence, filtering, and SSE application.</p>
+<p>Both sources share filtering and SSE in Go. Direct Codeforces history is durable. Live-v3 session history stays in memory.</p>
 <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="go-backend-architecture-title go-backend-architecture-desc">
 <title id="go-backend-architecture-title">Shared sessions and supervised converter workers</title>
-<desc id="go-backend-architecture-desc">Go restores retained views after restart and starts fresh workers for active contests. Both sources use the same persistence, filtering, and SSE application.</desc>
+<desc id="go-backend-architecture-desc">Both sources share filtering and SSE in Go. Direct Codeforces history is durable. Live-v3 session history stays in memory.</desc>
 <defs>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
 <path d="M0 0 L8 3 L0 6 Z" fill="#4f5d75"/>
@@ -48,7 +48,7 @@
 <text x="1120.0" y="307" text-anchor="middle" fill="#4f5d75" font-size="14">live-v3 standard distribution</text>
 <text x="1120.0" y="330" text-anchor="middle" fill="#4f5d75" font-size="14">ingestion · score · rank</text>
 <rect x="250" y="474" width="240" height="128" rx="8" fill="#fce9e0" stroke="#eb6c36"/>
-<text x="370.0" y="508" text-anchor="middle" font-size="18" font-weight="600">Scoped SQLite view</text>
+<text x="370.0" y="508" text-anchor="middle" font-size="18" font-weight="600">Direct polling SQLite</text>
 <text x="370.0" y="536" text-anchor="middle" fill="#4f5d75" font-size="14">entities · submissions</text>
 <text x="370.0" y="559" text-anchor="middle" fill="#4f5d75" font-size="14">standings · completion</text>
 <rect x="580" y="474" width="260" height="128" rx="8" fill="#fff" stroke="#bfc0c0"/>

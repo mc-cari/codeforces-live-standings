@@ -9,10 +9,10 @@
 <body>
 <main>
 <h1>One Go application, two contest sources</h1>
-<p>The frontend always connects to Go. Live-v3 owns contest interpretation; Go owns durable views and browser delivery.</p>
+<p>The frontend always connects to Go. Live-v3 owns contest interpretation; Go owns in-memory views and browser delivery.</p>
 <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="live-v3-architecture-title live-v3-architecture-desc">
 <title id="live-v3-architecture-title">One Go application, two contest sources</title>
-<desc id="live-v3-architecture-desc">The frontend always connects to Go. Live-v3 owns contest interpretation; Go owns durable views and browser delivery.</desc>
+<desc id="live-v3-architecture-desc">The frontend always connects to Go. Live-v3 owns contest interpretation; Go owns in-memory views and browser delivery.</desc>
 <defs>
 <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
 <path d="M0 0 L8 3 L0 6 Z" fill="#4f5d75"/>
@@ -50,8 +50,8 @@
 <text x="1120.0" y="352" text-anchor="middle" fill="#4f5d75" font-size="14">different friend lists</text>
 <text x="1120.0" y="375" text-anchor="middle" fill="#4f5d75" font-size="14">same complete contest view</text>
 <rect x="680" y="520" width="260" height="116" rx="8" fill="#fce9e0" stroke="#eb6c36"/>
-<text x="810.0" y="554" text-anchor="middle" font-size="18" font-weight="600">Go SQLite</text>
-<text x="810.0" y="582" text-anchor="middle" fill="#4f5d75" font-size="14">source + contest scope</text>
+<text x="810.0" y="554" text-anchor="middle" font-size="18" font-weight="600">Go session memory</text>
+<text x="810.0" y="582" text-anchor="middle" fill="#4f5d75" font-size="14">last view + retained feed</text>
 <text x="810.0" y="605" text-anchor="middle" fill="#4f5d75" font-size="14">entities + calculated standings</text>
 <text x="40" y="676" fill="#4f5d75" font-size="15">STANDINGS_SOURCE selects one source at startup. LIVE_V3_CONVERTER supplies the pinned standard distribution.</text>
 </g>

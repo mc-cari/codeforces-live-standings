@@ -79,6 +79,11 @@ export type RanklistRow = {
   lastSubmissionTimeSeconds: number;
 };
 
-export type Standings = { contest: Contest; problems: Problem[]; rows: RanklistRow[] };
+export type Standings = {
+  contest: Contest;
+  problems: Problem[];
+  rows: RanklistRow[];
+  icpcPenaltyRule?: { minutes: number; source: string };
+};
 
 export type User = { handle: string; rank: string };

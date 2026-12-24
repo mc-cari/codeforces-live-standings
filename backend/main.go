@@ -50,30 +50,30 @@ func main() {
 		codeforces.WithRequestObserver(metrics),
 	)
 	sourceName := env("STANDINGS_SOURCE", "codeforces")
-	scoped, err := repository.Scope(sourceName)
-	if err != nil {
-		slog.Error("configure contest storage failed", "error", err)
-		os.Exit(1)
+	config := application.Config{
+		PollInterval: 4200 * time.Millisecond, RetentionPeriod: retentionPeriod,
+		MaxActiveContests: 3, SubmissionHistoryObserver: metrics,
 	}
-	var gateway application.ContestGateway = upstream
+	var manager *application.Manager
 	if sourceName == "livev3" {
 		source, err := livev3.New(livev3.Config{
 			Binary:     env("LIVE_V3_CONVERTER", "/opt/live-v3/bin/cds-converter"),
 			APIBaseURL: env("CF_API_BASE_URL", defaultCodeforces),
 			APIKey:     os.Getenv("CF_API_KEY"), APISecret: os.Getenv("CF_API_SECRET"),
 			ManagerMode: env("CF_MANAGER_MODE", "false") == "true",
-			MaxWorkers:  3, Store: scoped,
+			MaxWorkers:  3,
 		})
 		if err != nil {
 			slog.Error("configure contest source failed", "error", err)
 			os.Exit(1)
 		}
-		gateway = source
+		manager = application.NewStreamingManager(source, config)
+	} else if sourceName == "codeforces" {
+		manager = application.NewManager(repository, upstream, config)
+	} else {
+		slog.Error("unknown standings source", "source", sourceName)
+		os.Exit(1)
 	}
-	manager := application.NewManager(scoped, gateway, application.Config{
-		PollInterval: 4200 * time.Millisecond, RetentionPeriod: retentionPeriod,
-		MaxActiveContests: 3, SubmissionHistoryObserver: metrics,
-	})
 	var provider application.LiveStandingsProvider = manager
 	if err := manager.Restore(ctx); err != nil {
 		slog.Error("restore active contests failed", "error", err)

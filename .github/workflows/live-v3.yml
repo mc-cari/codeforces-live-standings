@@ -7,6 +7,7 @@ on:
       - 'vendor/live-v3'
       - '.gitmodules'
       - 'docker-compose.live-v3.yml'
+      - '.dockerignore'
       - '.github/workflows/live-v3.yml'
   push:
     branches: [master]
@@ -15,12 +16,15 @@ on:
       - 'frontend/**'
       - 'vendor/live-v3'
       - '.gitmodules'
+      - 'docker-compose.live-v3.yml'
+      - '.github/workflows/live-v3.yml'
+      - '.dockerignore'
 permissions:
   contents: read
 jobs:
   compatibility:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -66,18 +70,33 @@ jobs:
         working-directory: frontend
         run: |
           pnpm exec playwright install --with-deps chromium
-          pnpm exec playwright test --config playwright.sse.config.ts
+          python3 ../backend/tests/e2e/serve_fixture.py --port 18082 &
+          fixture_pid=$!
+          LISTEN_ADDR=127.0.0.1:18081 METRICS_LISTEN_ADDR=127.0.0.1:19091 DATA_DIR="$RUNNER_TEMP/live-go-browser" \
+            ALLOWED_ORIGINS=http://127.0.0.1:3001 CF_API_BASE_URL=http://127.0.0.1:18082/api/ /tmp/live-go &
+          backend_pid=$!
+          trap 'kill "$fixture_pid" "$backend_pid" 2>/dev/null || true' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18081/healthz
+          LIVE_GO_BROWSER_URL=http://127.0.0.1:18081 pnpm exec playwright test --config playwright.sse.config.ts
       - name: Validate Compose configuration
         run: docker compose -f docker-compose.live-v3.yml config --quiet
       - name: Build combined deployment image
         run: docker build -f backend/Dockerfile.live-v3 -t live-v3-backend:test .
       - name: Smoke test combined deployment
         run: |
-          docker run -d --name live-v3-smoke -p 127.0.0.1:18080:8080 live-v3-backend:test
-          trap 'docker logs live-v3-smoke; docker rm -f live-v3-smoke' EXIT
+          python3 backend/tests/e2e/serve_fixture.py --port 18082 &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true; docker logs live-v3-smoke; docker rm -f live-v3-smoke' EXIT
+          docker run -d --name live-v3-smoke --network host \
+            -e LISTEN_ADDR=127.0.0.1:18080 -e METRICS_LISTEN_ADDR=127.0.0.1:19091 \
+            -e CF_API_BASE_URL=http://127.0.0.1:18082/api/ live-v3-backend:test
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/healthz; then break; fi
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:18080/healthz
+          curl --fail --silent --show-error --max-time 75 -X POST http://127.0.0.1:18080/v1/contests/1735/activate
+          curl --no-buffer --fail --silent --max-time 3 'http://127.0.0.1:18080/v1/contests/1735/events?h=ZGFiYmxlcjE' > /tmp/live-v3-smoke.sse || test "$?" -eq 28
+          grep -q '^event: snapshot' /tmp/live-v3-smoke.sse
+          grep -q 'dabbler1' /tmp/live-v3-smoke.sse
           docker stop --time 10 live-v3-smoke

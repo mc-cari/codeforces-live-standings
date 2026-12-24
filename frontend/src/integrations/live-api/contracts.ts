@@ -82,6 +82,7 @@ export type RanklistRow = {
 };
 
 export type Standings = {
+  icpcPenaltyRule?: { minutes: number; source: string };
   contest: Contest;
   problems: Array<Problem>;
   rows: Array<RanklistRow>;

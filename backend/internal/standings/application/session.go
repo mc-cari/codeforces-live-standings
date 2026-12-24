@@ -43,9 +43,10 @@ type State struct {
 }
 
 type Subscription struct {
-	Handles domain.HandleSet
-	Events  chan Event
-	Done    chan struct{}
+	Handles   domain.HandleSet
+	Events    chan Event
+	Done      chan struct{}
+	projected map[int]submissionDecoration
 }
 
 type Session struct {
@@ -53,13 +54,13 @@ type Session struct {
 	historyObserver   SubmissionHistoryObserver
 	historyIncomplete bool
 	repository        Repository
-	gateway           ContestGateway
-	pollInterval      time.Duration
+	source            sessionSource
 
 	mu            sync.RWMutex
 	contest       domain.Contest
 	submissions   map[int]domain.Submission
 	standings     *domain.Standings
+	entities      map[string]map[string][]byte
 	subscribers   map[*Subscription]struct{}
 	revision      int64
 	finishedPolls int
@@ -71,8 +72,8 @@ type Session struct {
 	stopOnce      sync.Once
 }
 
-func newSession(repository Repository, gateway ContestGateway, pollInterval time.Duration, contest domain.Contest, standings *domain.Standings, revision int64, stored map[int]domain.Submission, observer SubmissionHistoryObserver) *Session {
-	return &Session{anomalyReporter: audit.NewReporter(), historyObserver: observer, repository: repository, gateway: gateway, pollInterval: pollInterval, contest: contest, standings: standings, revision: revision, submissions: stored, subscribers: make(map[*Subscription]struct{}), stop: make(chan struct{}), stopped: make(chan struct{})}
+func newSession(repository Repository, source sessionSource, contest domain.Contest, standings *domain.Standings, revision int64, stored map[int]domain.Submission, observer SubmissionHistoryObserver) *Session {
+	return &Session{anomalyReporter: audit.NewReporter(), historyObserver: observer, repository: repository, source: source, contest: contest, standings: standings, revision: revision, submissions: stored, subscribers: make(map[*Subscription]struct{}), stop: make(chan struct{}), stopped: make(chan struct{})}
 }
 
 func (session *Session) Contest() domain.Contest {
@@ -115,6 +116,9 @@ func (session *Session) Unsubscribe(subscription *Subscription) {
 
 func (session *Session) snapshotLocked(subscription *Subscription) Event {
 	standings, submissions := domain.Project(session.contest, session.standings, session.submissions, subscription.Handles)
+	if session.repository != nil {
+		subscription.projected = indexSubmissions(submissions)
+	}
 	return Event{Kind: "snapshot", Revision: session.revision, Payload: Snapshot{Revision: session.revision, Contest: session.contest, Standings: standings, Submissions: submissions, Health: Health{State: session.healthStateLocked()}}}
 }
 
@@ -128,18 +132,36 @@ func (session *Session) healthStateLocked() string {
 	return "live"
 }
 
-func (session *Session) patchLocked(subscription *Subscription, upserts []domain.Submission) Event {
-	standings, projected := domain.Project(session.contest, session.standings, session.submissions, subscription.Handles)
-	if len(projected) >= 10000 {
-		return session.snapshotLocked(subscription)
+type submissionDecoration struct {
+	rank, solved int
+}
+
+func indexSubmissions(submissions []domain.Submission) map[int]submissionDecoration {
+	index := make(map[int]submissionDecoration, len(submissions))
+	for _, submission := range submissions {
+		index[submission.ID] = submissionDecoration{submission.Author.Rank, submission.NumberOfProblems}
 	}
-	selected := make([]domain.Submission, 0, len(upserts))
-	for _, submission := range projected {
-		if subscription.Handles.Selects(submission.Author) {
-			selected = append(selected, submission)
+	return index
+}
+
+func (session *Session) patchLocked(subscription *Subscription, changed map[int]struct{}) Event {
+	standings, projected := domain.Project(session.contest, session.standings, session.submissions, subscription.Handles)
+	current := indexSubmissions(projected)
+	for id := range subscription.projected {
+		if _, exists := current[id]; !exists {
+			return session.snapshotLocked(subscription)
 		}
 	}
-	return Event{Kind: "patch", Revision: session.revision, Payload: Patch{Revision: session.revision, Contest: session.contest, Standings: standings, SubmissionUpserts: selected, Health: Health{State: "live"}}}
+
+	upserts := make([]domain.Submission, 0)
+	for _, submission := range projected {
+		_, updated := changed[submission.ID]
+		if previous, ok := subscription.projected[submission.ID]; !ok || updated || previous != current[submission.ID] {
+			upserts = append(upserts, submission)
+		}
+	}
+	subscription.projected = current
+	return Event{Kind: "patch", Revision: session.revision, Payload: Patch{Revision: session.revision, Contest: session.contest, Standings: standings, SubmissionUpserts: upserts, Health: Health{State: "live"}}}
 }
 
 func (session *Session) Run(ctx context.Context) {
@@ -153,40 +175,7 @@ func (session *Session) Run(ctx context.Context) {
 		}
 	}()
 	defer close(session.stopped)
-	if source, ok := session.gateway.(StreamingGateway); ok {
-		defer source.StopContest(session.Contest().ID)
-		session.runSource(ctx, source)
-		return
-	}
-	contest := session.Contest()
-	if wait := time.Until(time.Unix(contest.StartTimeSeconds, 0)); contest.Phase == "BEFORE" && wait > 0 {
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			return
-		case <-session.stop:
-			return
-		}
-	}
-	if !session.poll(ctx) {
-		return
-	}
-	ticker := time.NewTicker(session.pollInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			if !session.poll(ctx) {
-				return
-			}
-		case <-ctx.Done():
-			return
-		case <-session.stop:
-			return
-		}
-	}
+	session.source.run(ctx, session)
 }
 
 func (session *Session) Stop() {
@@ -202,14 +191,15 @@ func (session *Session) Stop() {
 }
 func (session *Session) Stopped() <-chan struct{} { return session.stopped }
 
-func (session *Session) poll(ctx context.Context) bool {
+func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	contestID := session.Contest().ID
 	session.mu.RLock()
 	previousContest := session.contest
 	previousStandings := session.standings
 	session.mu.RUnlock()
-	status, statusErr := session.gateway.FetchSubmissions(ctx, contestID)
-	changed := make([]domain.Submission, 0)
+	status, statusErr := gateway.FetchSubmissions(ctx, contestID)
+	statusFetched := statusErr == nil
+	changed := make(map[int]struct{})
 	if statusErr == nil {
 		session.observeSubmissionHistory(status)
 		if count, err := session.repository.SaveSubmissions(contestID, status); err != nil {
@@ -221,16 +211,22 @@ func (session *Session) poll(ctx context.Context) bool {
 			session.mu.Lock()
 			for _, submission := range status {
 				if previous, ok := session.submissions[submission.ID]; !ok || !reflect.DeepEqual(previous, submission) {
-					changed = append(changed, submission)
+					changed[submission.ID] = struct{}{}
 				}
 				session.submissions[submission.ID] = submission
 			}
 			session.mu.Unlock()
 		}
 	}
-	standings, standingsErr := session.gateway.FetchStandings(ctx, contestID)
+	standings, standingsErr := gateway.FetchStandings(ctx, contestID)
 	if standingsErr == nil {
-		standings.ResolveICPCPenalty(previousStandings)
+		if statusFetched {
+			session.anomalyReporter.ObserveSubmissions(standings, status)
+		}
+		if err := resolveAndSavePenalty(session.repository, &standings, previousStandings); err != nil {
+			standingsErr = err
+			standings.ICPCPenaltyRule = nil
+		}
 		session.mu.Lock()
 		session.standings = &standings
 		session.contest = standings.Contest
@@ -239,15 +235,9 @@ func (session *Session) poll(ctx context.Context) bool {
 			standingsErr = err
 		}
 	}
-	if statusErr == nil && standingsErr == nil {
-		session.anomalyReporter.ObserveSubmissions(standings, status)
-	}
 	if statusErr != nil || standingsErr != nil {
 		slog.Warn("contest poll incomplete", "contest", contestID, "status_error", statusErr, "standings_error", standingsErr)
-		session.mu.Lock()
-		session.stale = true
-		session.mu.Unlock()
-		session.broadcastState("stale")
+		session.markStale()
 		return true
 	}
 	finished := strings.EqualFold(standings.Contest.Phase, "FINISHED")
@@ -257,20 +247,11 @@ func (session *Session) poll(ctx context.Context) bool {
 		session.finishedPolls = 0
 	}
 	now := time.Now()
-	revision, err := session.repository.BumpRevision(contestID, standings.Contest.Phase, finished, now)
+	revision, err := session.repository.BumpRevision(contestID, standings.Contest.Phase, finished && session.finishedPolls >= 2, now)
 	if err != nil {
 		slog.Error("revision update failed", "error", err)
+		session.markStale()
 		return true
-	}
-	if store, ok := session.repository.(ViewRepository); ok {
-		session.mu.RLock()
-		update := ContestUpdate{Standings: standings, Submissions: session.submissions, Finished: finished && session.finishedPolls >= 2}
-		err := store.SaveView(contestID, update, revision)
-		session.mu.RUnlock()
-		if err != nil {
-			session.broadcastState("stale")
-			return true
-		}
 	}
 	session.mu.Lock()
 	wasStale := session.stale
@@ -280,7 +261,7 @@ func (session *Session) poll(ctx context.Context) bool {
 	standingsChanged := previousStandings == nil || !reflect.DeepEqual(*previousStandings, standings)
 	contestChanged := !reflect.DeepEqual(previousContest, standings.Contest)
 	if len(changed) > 0 || standingsChanged || contestChanged || wasStale {
-		session.broadcast(changed)
+		session.broadcast(changed, wasStale)
 	}
 	if finished && session.finishedPolls >= 2 {
 		session.mu.Lock()
@@ -321,12 +302,23 @@ func (session *Session) observeSubmissionHistory(status []domain.Submission) {
 	session.historyIncomplete = missing > 0
 }
 
-func (session *Session) broadcast(upserts []domain.Submission) {
+func (session *Session) broadcast(changed map[int]struct{}, recovered bool) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	for subscriber := range session.subscribers {
-		session.offer(subscriber, session.patchLocked(subscriber, upserts), true)
+		if recovered {
+			session.offer(subscriber, session.snapshotLocked(subscriber), true)
+		} else {
+			session.offer(subscriber, session.patchLocked(subscriber, changed), true)
+		}
 	}
+}
+
+func (session *Session) markStale() {
+	session.mu.Lock()
+	session.stale = true
+	session.mu.Unlock()
+	session.broadcastState("stale")
 }
 
 func (session *Session) broadcastState(state string) {
@@ -358,26 +350,22 @@ func (session *Session) offer(subscriber *Subscription, event Event, replace boo
 	subscriber.Events <- session.snapshotLocked(subscriber)
 }
 
-func (session *Session) runSource(ctx context.Context, source StreamingGateway) {
+func (session *Session) runStreaming(ctx context.Context, source StreamingGateway) {
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := source.Stream(ctx, session.Contest().ID, func(update ContestUpdate) error {
+		err := source.Stream(ctx, session.Contest().ID, session.entities, func(update ContestUpdate) {
 			session.mu.Lock()
 			defer session.mu.Unlock()
 			update.Standings.Authoritative = true
-			next := session.revision + 1
-			if store, ok := session.repository.(ViewRepository); ok {
-				if err := store.SaveView(session.contest.ID, update, next); err != nil {
-					return err
-				}
-			}
 			session.standings = &update.Standings
 			session.contest = update.Standings.Contest
 			session.submissions = update.Submissions
-			session.revision = next
+			session.revision++
+			session.entities = update.Entities
 			session.stale = false
 			session.finished = update.Finished
 			if update.Finished {
+				session.entities = nil
 				session.finishedAt = time.Now()
 			}
 			// Replacement snapshots also express explicit deletions and replay recovery.
@@ -385,7 +373,6 @@ func (session *Session) runSource(ctx context.Context, source StreamingGateway) 
 				session.offer(subscriber, session.snapshotLocked(subscriber), true)
 			}
 			backoff = time.Second
-			return nil
 		})
 		if ctx.Err() != nil {
 			return
@@ -396,10 +383,7 @@ func (session *Session) runSource(ctx context.Context, source StreamingGateway) 
 		if err != nil {
 			slog.Warn("contest source disconnected", "contest", session.Contest().ID, "error", err)
 		}
-		session.mu.Lock()
-		session.stale = true
-		session.mu.Unlock()
-		session.broadcastState("stale")
+		session.markStale()
 		select {
 		case <-ctx.Done():
 			return

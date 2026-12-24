@@ -3,6 +3,7 @@ package livev3
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/application"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 	"net/http"
@@ -40,7 +41,7 @@ func TestEntityUpsertReplayAndExplicitDeletion(t *testing.T) {
 	}
 }
 
-func TestFreshTeamFeedReplacesPersistedLowercaseIdentityAfterStaging(t *testing.T) {
+func TestFreshTeamFeedReplacesRetainedLowercaseIdentityAfterStaging(t *testing.T) {
 	published := map[string]map[string][]byte{
 		"teams":       {"alice": []byte(`{"data":{"id":"alice"}}`)},
 		"submissions": {"1": []byte(`{"data":{"id":"1"}}`)},
@@ -120,13 +121,17 @@ func TestReplayPublishesOnlyMatchingScoreboardAndRejectsFeedReset(t *testing.T) 
 				<-r.Context().Done()
 			}))
 			defer server.Close()
-			client := &Client{}
+			client := &Client{config: Config{ReadyTimeout: time.Second}}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			calls := 0
-			err := client.consume(ctx, 1, server.URL, func(update application.ContestUpdate) {
+			retained := map[string]map[string][]byte{
+				"teams":       {"legacy": []byte(`{"data":{"id":"legacy"}}`)},
+				"submissions": {"99": []byte(`{"data":{"id":"99"},"x_live":{"custom_fields":{"codeforces.submission":"{\"id\":99}"}}}`)},
+			}
+			err := client.consume(ctx, 1, server.URL, retained, func(update application.ContestUpdate) {
 				calls++
-				if update.Submissions[101].PassedTestCount != 23 {
+				if update.Submissions[101].PassedTestCount != 23 || update.Submissions[99].ID != 99 || len(update.Entities["teams"]) != 0 {
 					t.Error("replay regression published")
 				}
 				cancel()
@@ -148,14 +153,14 @@ func TestWorkerCapacityAndReadinessFailureReleaseResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.get(1); err != nil {
+	if _, err := client.get(1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.get(2); err == nil {
+	if _, err := client.get(2, nil); err == nil {
 		t.Fatal("worker capacity not enforced")
 	}
 	client.StopContest(1)
-	if _, err := client.FetchStandings(context.Background(), 2); err == nil {
+	if _, err := client.InitialUpdate(context.Background(), 2); err == nil {
 		t.Fatal("failed worker became ready")
 	}
 	client.mu.Lock()
@@ -173,7 +178,7 @@ func TestContestStateRemainsAuthoritativeDuringFinalization(t *testing.T) {
 	}{
 		{contestState{}, "BEFORE", false},
 		{contestState{Started: "start"}, "SYSTEM_TEST", false},
-		{contestState{Started: "start", Ended: "end"}, "FINISHED", true},
+		{contestState{Started: "start", Ended: "end"}, "SYSTEM_TEST", false},
 		{contestState{Started: "start", Finalized: "final"}, "FINISHED", true},
 	} {
 		board := scoreboard{State: &test.state, Live: extension{Fields: map[string]string{"codeforces.standings": `{"contest":{"id":1,"phase":"FINISHED"},"problems":[]}`}}}
@@ -181,5 +186,15 @@ func TestContestStateRemainsAuthoritativeDuringFinalization(t *testing.T) {
 		if err != nil || view.Standings.Contest.Phase != test.phase || view.Finished != test.finished {
 			t.Fatal(view, err)
 		}
+	}
+}
+
+func TestWatermarkWaitTimesOutWhenFeedIsIdle(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	_, err := applyThroughWatermark(ctx, make(chan feedEvent), make(chan error),
+		map[string]map[string][]byte{}, map[string]map[string]struct{}{}, "worker", "", "missing")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected watermark deadline, got %v", err)
 	}
 }

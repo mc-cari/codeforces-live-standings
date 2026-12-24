@@ -16,6 +16,11 @@ type countingGateway struct {
 	submissionCalls int
 }
 
+func (gateway *countingGateway) InitialUpdate(ctx context.Context, id int) (ContestUpdate, error) {
+	standings, err := gateway.FetchStandings(ctx, id)
+	return ContestUpdate{Standings: standings}, err
+}
+
 func (gateway *countingGateway) FetchStandings(context.Context, int) (domain.Standings, error) {
 	gateway.mu.Lock()
 	gateway.standingsCalls++

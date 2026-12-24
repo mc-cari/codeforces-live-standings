@@ -2,7 +2,7 @@ import type { Party, Standings, Submission } from '../../../shared/domain/contes
 import { MAX_SUBMISSIONS_IN_MEMORY } from '../../../shared/config/contestTiming.ts';
 import getName from '../../../shared/domain/party.ts';
 import { participantIdentity } from '../../../shared/domain/participantHandles.ts';
-import { addMissingParticipantRows } from '../../../shared/domain/standings.ts';
+import { addMissingParticipantRows, observedWrongAttemptPenalty } from '../../../shared/domain/standings.ts';
 
 export type LiveProjection = {
   standings: Standings;
@@ -59,8 +59,12 @@ export const projectLiveUpdate = (
   const selectedRemote = remoteSubmissions.filter((submission) => (
     hasSelectedMember(submission.author, selected)
   ));
-  const filteredStandings = {
+  const penalty = !authoritative && officialStandings.contest.type === 'ICPC'
+    ? observedWrongAttemptPenalty(officialStandings)
+    : undefined;
+  const filteredStandings: Standings = {
     ...officialStandings,
+    ...(penalty !== undefined ? { icpcPenaltyRule: { minutes: penalty, source: 'observed' } } : {}),
     rows: officialStandings.rows.filter((row) => hasSelectedMember(row.party, selected)),
   };
   const standings = authoritative

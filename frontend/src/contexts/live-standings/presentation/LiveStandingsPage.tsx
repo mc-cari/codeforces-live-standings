@@ -63,6 +63,7 @@ export default function LiveStandingsPage() {
       retryHacks={feed.retryHacks}
       hacksLoading={feed.hacksLoading}
       submissions={feed.submissions}
+      systemJudging={feed.systemJudging}
       userRank={contest.userRank}
     />
   );

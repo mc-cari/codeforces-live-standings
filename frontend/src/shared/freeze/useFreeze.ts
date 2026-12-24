@@ -19,15 +19,13 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     identity, revealed: new Set<string>(), started: false, auto: false, forced: false, focused: '', announcement: '',
   }, [progress, identity]);
   const active = config.cutoff !== undefined && elapsed >= config.cutoff && !config.unfrozen;
-  // One presentation snapshot, reset with the viewer configuration. Late arrivals
-  // have no observed board and reconstruct using the data that is available.
-  const [observation, setObservation] = useState<{
+  const [lastBoardSeenBeforeFreeze, setLastBoardSeenBeforeFreeze] = useState<{
     identity: string; board?: ReplayStandings; activity?: { events: ReplaySubmission[]; hacks: Hack[] }; frozen: boolean;
   }>({ identity, frozen: active });
-  const observed = observation.identity === identity ? observation : { identity, frozen: active };
-  if (observation.identity !== identity || (mode === 'live' && !observed.frozen
+  const observed = lastBoardSeenBeforeFreeze.identity === identity ? lastBoardSeenBeforeFreeze : { identity, frozen: active };
+  if (lastBoardSeenBeforeFreeze.identity !== identity || (mode === 'live' && !observed.frozen
     && (active || observed.board !== standings || observed.activity?.events !== events || observed.activity?.hacks !== hacks))) {
-    setObservation(active ? { ...observed, identity, frozen: true } : {
+    setLastBoardSeenBeforeFreeze(active ? { ...observed, identity, frozen: true } : {
       identity, board: standings, activity: { events, hacks }, frozen: false,
     });
   }
@@ -39,7 +37,8 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
       !active && (mode === 'live' || elapsed >= standings.contest.durationSeconds), mode === 'live', hacks, baseline, baselineActivity)
     : undefined,
   [standings, events, elapsed, active, config.cutoff, current.revealed, mode, hacks, baseline, baselineActivity]);
-  const ready = (finished && !judging && !readiness.waitingForJudging)
+  const finalReady = finished && !judging && !readiness.waitingForJudging;
+  const ready = finalReady
     || (current.forced && Boolean(readiness.canOverride) && !judging);
   const complete = active && current.started && projection?.pending.size === 0
     && projection.pendingHacks.length === 0 && ready && !incomplete;
@@ -59,8 +58,9 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     ...config, active, revealed: current.revealed, projection: display, focused: active ? current.focused : '', announcement: complete ? 'Reveal complete' : current.announcement,
     state: config.unfrozen ? 'unfrozen' : !active ? 'scheduled' : complete ? 'revealed' : current.started ? 'revealing' : 'frozen',
     auto: current.auto && !complete, finished: ready, next,
+    provisional: current.forced && !finalReady,
     waitingForJudging: Boolean(readiness.waitingForJudging) && !current.forced,
-    canOverride: Boolean(readiness.canOverride) && !ready,
+    canOverride: active && Boolean(readiness.canOverride) && !ready,
     revealAnyway: () => setProgress({ ...current, forced: true, started: true, announcement: 'Revealing available results.' }),
     start: () => { if (ready) setProgress({ ...current, started: true }); },
     toggleAuto: () => setProgress({ ...current, auto: !current.auto }),

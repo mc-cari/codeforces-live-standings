@@ -7,6 +7,7 @@ import {
 import useInterval from '@/hooks/useInterval';
 import type { Contest, Standings, Submission } from '@/src/shared/domain/contest';
 import { LIVE_POLLING, LOADING_PROGRESS } from '@/src/shared/config/contestTiming';
+import { collectSystemJudging } from '../domain/systemJudging';
 import { projectLiveUpdate } from '../domain/projectLiveUpdate';
 import { codeforcesLiveContestGateway } from '../infrastructure/codeforcesLiveContestGateway';
 import { liveSseGateway } from '../infrastructure/liveSseGateway';
@@ -27,6 +28,7 @@ export type LiveStandingsFeed = {
   retryHacks: () => void;
   hacksLoading: boolean;
   submissions: Submission[];
+  systemJudging: readonly Submission[];
   newSubmissionsCount: number;
   localStandings: Map<string, number> | undefined;
   globalStandings: Standings | undefined;
@@ -78,6 +80,7 @@ export const useLiveStandingsFeed = ({
 
   const lastHackFetch = useRef({ key: '', time: 0 });
   const finishedHackRetrySince = useRef<number | undefined>(undefined);
+  const [judgingQueue, setJudgingQueue] = useState<{ key: string; entries: readonly Submission[] }>();
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [newSubmissionsCount, setNewSubmissionsCount] = useState(0);
   const [localStandings, setLocalStandings] = useState<Map<string, number>>();
@@ -111,6 +114,15 @@ export const useLiveStandingsFeed = ({
       authoritative,
     );
     submissionsRef.current = projection.submissions;
+    setJudgingQueue((previous) => ({
+      key: hackSourceKey,
+      entries: collectSystemJudging(
+        previous?.key === hackSourceKey ? previous.entries : [],
+        projection.submissions,
+        officialStandings.contest.phase,
+        officialStandings.contest.durationSeconds,
+      ),
+    }));
     setNewSubmissionsCount(projection.newSubmissionCount);
     setSubmissions(projection.submissions);
     setGlobalStandings(projection.standings);
@@ -119,7 +131,7 @@ export const useLiveStandingsFeed = ({
     setIsContestFinished(projection.isFinished);
     setIsUpdateStale(false);
     if (updateContestInfo) setContestInfo(projection.standings.contest);
-  }, [setContestInfo, userHandles]);
+  }, [hackSourceKey, setContestInfo, userHandles]);
 
   const completeInitialLoad = useCallback(() => {
     if (hasLoadedInitialData.current) return;
@@ -375,6 +387,7 @@ export const useLiveStandingsFeed = ({
     retryHacks,
     hacksLoading: retryingKey === hackSourceKey,
     submissions,
+    systemJudging: judgingQueue?.key === hackSourceKey ? judgingQueue.entries : [],
     newSubmissionsCount,
     localStandings,
     globalStandings,

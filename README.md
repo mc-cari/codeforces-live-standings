@@ -52,11 +52,16 @@ reveals and scores once. Use **Next**, or **Auto reveal** to advance every 1.5 s
 advancement. Reloading restarts the ceremony, and seeking a replay clears reveal progress.
 
 Reveal normally waits for Codeforces `FINISHED` and settled verdicts for the selected participants'
-contest submissions. A generic **Waiting for judging** indicator exposes no pending-submission
-count. **Reveal anyway** becomes available after the contest ends, so a stuck submission or delayed
-system testing can be bypassed manually. Results can still change after this override. Practice
-submissions do not block reveal; live polling continues while contest verdicts remain pending.
-Replay offers the same override at the end of its timeline.
+contest submissions. During system testing, both live sources show a **System judging** lane in the
+submissions panel. Submissions enter in the order we first see them testing, with original submission
+time breaking ties within an update. Existing rows keep their original place in the submission feed.
+For entries after the viewer's freeze cutoff, the judging lane shows the participant and problem but
+hides the verdict and test count until reveal.
+
+**Reveal anyway** replaces **Start reveal** while judging is pending after the contest ends. It shows
+provisional results that can still change. Practice submissions do not block reveal, and live polling
+continues while contest verdicts remain pending. Replay offers the same override at the end of its
+timeline.
 
 **Share setup** copies a link from setup or either viewer. Links preserve the contest, selected
 participants, `freezeMinutes`, and `freezeView=unfrozen` when used. Replay sharing also includes

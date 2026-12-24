@@ -7,10 +7,10 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import LiveSubmission from './LiveSubmission';
 
 export default function LiveSubmissionsList({
-  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '', isVisible = true,
+  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '', isVisible = true, judgingIds,
 } :
 { hacks?: Hack[]; hacksIncomplete?: boolean; retryHacks?: () => void; hacksLoading?: boolean;
-  focused?: string; isVisible?: boolean; submissions : Submission[], newSubmissionsCount : number,
+  judgingIds?: ReadonlySet<number>; focused?: string; isVisible?: boolean; submissions : Submission[], newSubmissionsCount : number,
   globalStandings : Standings | undefined,
   userRank : Map<string, string> }) {
   const reduced = useReducedMotion();
@@ -40,7 +40,7 @@ export default function LiveSubmissionsList({
     };
   }, [focused, isVisible, reduced]);
   return (
-    <div className="flex flex-col h-full w-full">
+    <div className="flex h-full min-h-0 flex-1 flex-col w-full">
       <div
         className={
           'flex h-14 items-center justify-center border-b border-[#25364d] '
@@ -81,6 +81,7 @@ export default function LiveSubmissionsList({
               </div> : <LiveSubmission
                 submission={entry.submission}
                 isNew={entry.position < newSubmissionsCount}
+                pulseTesting={!judgingIds?.has(entry.submission.id)}
                 userCount={globalStandings?.rows.length as number}
                 userRank={userRank}
                 isGym={globalStandings?.contest.type === 'GYM'}

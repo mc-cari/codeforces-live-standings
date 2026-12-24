@@ -6,6 +6,8 @@ import FreezeControls from '@/src/shared/freeze/FreezeControls';
 import { MAX_SUBMISSIONS_IN_MEMORY } from '@/src/shared/config/contestTiming';
 import StandingsList from '@/components/standings/StandingsList';
 import LiveSubmissionsList from '@/components/LiveSubmissionsList';
+import SystemJudgingLane from './SystemJudgingLane';
+import { presentSystemJudging } from '../domain/systemJudging';
 import ContestRibbon from '@/src/shared/presentation/ContestRibbon';
 import type { Contest, Standings, Submission } from '@/src/shared/domain/contest';
 
@@ -20,6 +22,7 @@ type LiveStandingsWorkspaceProps = {
   retryHacks?: () => void;
   hacksLoading?: boolean;
   submissions: Submission[];
+  systemJudging: readonly Submission[];
   newSubmissionsCount: number;
   localStandings: Map<string, number> | undefined;
   globalStandings: Standings | undefined;
@@ -32,11 +35,20 @@ type LiveStandingsWorkspaceProps = {
 
 const PANELS: MobilePanel[] = ['standings', 'submissions'];
 
+function describeLiveStatus(phase: string | undefined, waitingForJudging: boolean, finished: boolean, paused: boolean) {
+  if (phase === 'PENDING_SYSTEM_TEST') return 'Waiting for system tests';
+  if (phase === 'SYSTEM_TEST') return 'System testing';
+  if (waitingForJudging) return 'Waiting for judging';
+  if (finished) return 'Contest finished';
+  return paused ? 'Synchronizing' : 'Connected';
+}
+
 export default function LiveStandingsWorkspace({
   contest,
   contestId,
   contestType,
   submissions,
+  systemJudging,
   hacks = [],
   hacksIncomplete = true,
   retryHacks,
@@ -57,14 +69,16 @@ export default function LiveStandingsWorkspace({
     return () => window.clearInterval(timer);
   }, []);
   const source = globalStandings;
-  const elapsed = source ? (isContestFinished ? source.contest.durationSeconds
-    : Math.min(source.contest.durationSeconds, Math.max(source.contest.relativeTimeSeconds, now - source.contest.startTimeSeconds))) : 0;
   const phase = officialPhase ?? source?.contest.phase ?? contest?.phase;
   const ended = ['PENDING_SYSTEM_TEST', 'SYSTEM_TEST', 'FINISHED'].includes(phase ?? '');
+  const elapsed = source ? (ended ? source.contest.durationSeconds
+    : Math.min(source.contest.durationSeconds, Math.max(source.contest.relativeTimeSeconds, now - source.contest.startTimeSeconds))) : 0;
   const waitingForJudging = ended && (!isContestFinished || isUpdateStale
     || hasPendingContestJudging(submissions, source?.contest.durationSeconds || 0));
   const freeze = useFreeze(source, submissions, elapsed, isContestFinished, 'live', '', false, hacks, hacksIncomplete,
     { waitingForJudging, canOverride: ended });
+  const judgingRows = presentSystemJudging(systemJudging, freeze.active ? freeze.cutoff : undefined, freeze.revealed);
+  const judgingIds = new Set(judgingRows.map(({ id }) => id));
   if (freeze.cutoff !== undefined && freeze.projection) {
     globalStandings = freeze.projection.standings as Standings;
     localStandings = freeze.projection.localStandings;
@@ -73,9 +87,7 @@ export default function LiveStandingsWorkspace({
     if (freeze.state === 'frozen' || freeze.state === 'revealing') newSubmissionsCount = 0;
   }
   submissions = submissions.slice(0, MAX_SUBMISSIONS_IN_MEMORY);
-  const liveStatus = waitingForJudging ? 'Waiting for judging' : isContestFinished
-    ? 'Contest finished'
-    : isPaused ? 'Synchronizing' : 'Connected';
+  const liveStatus = describeLiveStatus(phase, waitingForJudging, isContestFinished, isPaused);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#07111f] text-white">
@@ -111,17 +123,19 @@ export default function LiveStandingsWorkspace({
           aria-label="Live submissions"
           className={`${mobilePanel === 'submissions' ? 'flex' : 'hidden'} h-full min-h-0 w-full p-2 lg:flex lg:w-2/5 lg:p-3`}
         >
-          <div className="broadcast-panel w-full overflow-hidden rounded-sm">
+          <div className="broadcast-panel flex min-h-0 w-full flex-col overflow-hidden rounded-sm">
+            <SystemJudgingLane rows={judgingRows} userRank={userRank} />
             <LiveSubmissionsList
               globalStandings={globalStandings}
               newSubmissionsCount={newSubmissionsCount}
               submissions={submissions}
-               isVisible={mobilePanel === 'submissions'}
+              judgingIds={judgingIds}
+              isVisible={mobilePanel === 'submissions'}
               hacks={hacks}
               focused={freeze.focused}
               hacksIncomplete={hacksIncomplete}
-               retryHacks={ended ? retryHacks : undefined}
-               hacksLoading={hacksLoading}
+              retryHacks={ended ? retryHacks : undefined}
+              hacksLoading={hacksLoading}
               userRank={userRank}
             />
           </div>

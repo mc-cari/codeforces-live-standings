@@ -5,10 +5,10 @@ import Position from './Position';
 import UserHandle from './UserHandle';
 
 export default function LiveSubmission({
-  submission, isNew, userCount, userRank, isGym, compact = false,
+  submission, isNew, userCount, userRank, isGym, compact = false, pulseTesting = true,
 }
 : { submission: Submission, isNew : boolean, userCount : number,
-  userRank : Map<string, string>, isGym: boolean, compact?: boolean }) {
+  userRank : Map<string, string>, isGym: boolean, compact?: boolean; pulseTesting?: boolean }) {
   const submissionUrl = `https://codeforces.com/${isGym ? 'gym' : 'contest'}/${submission.contestId}`
     + `/submission/${submission.id}`;
   const problemUrl = `https://codeforces.com/${isGym ? 'gym' : 'contest'}/${submission.contestId}`
@@ -19,7 +19,7 @@ export default function LiveSubmission({
       className={`${compact
         ? 'relative grid min-w-0 h-full items-center grid-cols-[2rem_minmax(0,1fr)_3rem_3rem] border-b border-gray-800/30 px-2'
         : 'relative flex min-w-0 h-full flex-row border-b border-gray-800/30'} hover:bg-gray-800/30 transition-all ${
-        isNew || submission.verdict === 'TESTING' ? 'motion-safe:animate-pulse bg-blue-900/20' : ''
+        isNew || (pulseTesting && submission.verdict === 'TESTING') ? 'motion-safe:animate-pulse bg-blue-900/20' : ''
       } ${compact && isNew ? 'broadcast-submission-enter' : ''}`}
     >
       <a

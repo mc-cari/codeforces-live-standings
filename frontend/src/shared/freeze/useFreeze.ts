@@ -17,19 +17,24 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
   const active = config.cutoff !== undefined && elapsed >= config.cutoff && !config.unfrozen;
   // One presentation snapshot, reset with the viewer configuration. Late arrivals
   // have no observed board and reconstruct using the data that is available.
-  const [observation, setObservation] = useState<{ identity: string; board?: ReplayStandings; frozen: boolean }>(
-    { identity, frozen: active });
-  const observed = observation.identity === identity ? observation : { identity, frozen: active, board: undefined };
-  if (observation.identity !== identity || (mode === 'live' && !observed.frozen && (active || observed.board !== standings))) {
-    setObservation({ identity, frozen: active, board: active ? observed.board : standings });
+  const [observation, setObservation] = useState<{
+    identity: string; board?: ReplayStandings; activity?: { events: ReplaySubmission[]; hacks: Hack[] }; frozen: boolean;
+  }>({ identity, frozen: active });
+  const observed = observation.identity === identity ? observation : { identity, frozen: active };
+  if (observation.identity !== identity || (mode === 'live' && !observed.frozen
+    && (active || observed.board !== standings || observed.activity?.events !== events || observed.activity?.hacks !== hacks))) {
+    setObservation(active ? { ...observed, identity, frozen: true } : {
+      identity, board: standings, activity: { events, hacks }, frozen: false,
+    });
   }
   const baseline = mode === 'live' && active ? observed.board : undefined;
+  const baselineActivity = baseline ? observed.activity : undefined;
   const projection = useMemo(() => standings && config.cutoff !== undefined
     ? projectVisible(standings, events, elapsed,
       active ? config.cutoff : undefined, current.revealed,
-      !active && (mode === 'live' || elapsed >= standings.contest.durationSeconds), mode === 'live', hacks, baseline)
+      !active && (mode === 'live' || elapsed >= standings.contest.durationSeconds), mode === 'live', hacks, baseline, baselineActivity)
     : undefined,
-  [standings, events, elapsed, active, config.cutoff, current.revealed, mode, hacks, baseline]);
+  [standings, events, elapsed, active, config.cutoff, current.revealed, mode, hacks, baseline, baselineActivity]);
   const ready = (finished && !judging && !readiness.waitingForJudging)
     || (current.forced && Boolean(readiness.canOverride) && !judging);
   const complete = active && current.started && projection?.pending.size === 0
@@ -47,7 +52,7 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     return () => window.clearTimeout(timer);
   }, [current.auto, complete, active, ready, next, projection]);
   return {
-    ...config, projection: display, focused: active ? current.focused : '', announcement: complete ? 'Reveal complete' : current.announcement,
+    ...config, active, revealed: current.revealed, projection: display, focused: active ? current.focused : '', announcement: complete ? 'Reveal complete' : current.announcement,
     state: config.unfrozen ? 'unfrozen' : !active ? 'scheduled' : complete ? 'revealed' : current.started ? 'revealing' : 'frozen',
     auto: current.auto && !complete, finished: ready, next,
     waitingForJudging: Boolean(readiness.waitingForJudging) && !current.forced,

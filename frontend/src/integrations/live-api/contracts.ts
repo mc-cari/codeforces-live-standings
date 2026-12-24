@@ -1,3 +1,4 @@
+import type { Hack } from '@/src/shared/domain/hacks';
 export type Problem = {
   contestId?: number;
   problemsetName?: string;
@@ -93,6 +94,8 @@ export type Health = {
 };
 
 export type LiveSnapshot = {
+  hacks?: Hack[];
+  hacksIncomplete?: boolean;
   revision: number;
   contest: Contest;
   standings: Standings;
@@ -101,10 +104,12 @@ export type LiveSnapshot = {
 };
 
 export type LivePatch = {
+  hacksIncomplete?: boolean;
   revision: number;
   contest: Contest;
   standings: Standings;
   health: Health;
+  hackUpserts?: Hack[];
   submissionUpserts: Array<Submission>;
 };
 

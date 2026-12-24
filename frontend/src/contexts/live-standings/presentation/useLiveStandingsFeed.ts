@@ -2,7 +2,7 @@ import { hasPendingContestJudging } from '@/src/shared/domain/judging';
 import { mergeHacks, selectsHack, hackCoverageIncomplete, type Hack } from '@/src/shared/domain/hacks';
 import { track } from '@/src/shared/telemetry/telemetry';
 import {
-  useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction,
+  useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction,
 } from 'react';
 import useInterval from '@/hooks/useInterval';
 import type { Contest, Standings, Submission } from '@/src/shared/domain/contest';
@@ -24,6 +24,8 @@ type LiveStandingsFeedOptions = {
 export type LiveStandingsFeed = {
   hacks: Hack[];
   hacksIncomplete: boolean;
+  retryHacks: () => void;
+  hacksLoading: boolean;
   submissions: Submission[];
   newSubmissionsCount: number;
   localStandings: Map<string, number> | undefined;
@@ -193,6 +195,167 @@ export const useLiveStandingsFeed = ({
     streamedSubmissionsRef.current = [];
 
     const applySnapshot = (snapshot: LiveSnapshot) => {
-      setHacks((previous) => mergeHacks(previous, snapshot.hacks || []));
+      setHacks(mergeHacks([], snapshot.hacks || []));
       setHacksLoaded(snapshot.hacksIncomplete !== undefined);
       setRemoteHacksIncomplete(snapshot.hacksIncomplete ?? true);
+      const snapshotSubmissions = snapshot.submissions;
+      streamedSubmissionsRef.current = snapshotSubmissions;
+      applyProjection(snapshot.standings, snapshotSubmissions, true, true);
+      setIsUpdateStale(snapshot.health?.state === 'stale');
+      if (snapshot.health?.state === 'finished') setIsContestFinished(true);
+      completeInitialLoad();
+    };
+    const applyPatch = (patch: LivePatch) => {
+      setHacks((previous) => mergeHacks(previous, patch.hackUpserts || []));
+      setHacksLoaded(patch.hacksIncomplete !== undefined);
+      setRemoteHacksIncomplete(patch.hacksIncomplete ?? true);
+      const current = new Map(streamedSubmissionsRef.current.map((submission) => [submission.id, submission]));
+      patch.submissionUpserts.forEach((submission) => current.set(submission.id, submission));
+      streamedSubmissionsRef.current = [...current.values()];
+      applyProjection(patch.standings, streamedSubmissionsRef.current, true, true);
+      completeInitialLoad();
+    };
+    const handleState = (state: string, contest?: LiveSnapshot['contest']) => {
+      if (contest) setContestInfo(contest);
+      if (state === 'stale') setIsUpdateStale(true);
+      if (state === 'finished') setIsContestFinished(true);
+    };
+    const connect = async () => {
+      try {
+        setLoadingStage('Connecting to live backend...');
+        await liveSseGateway.activate(contestId, controller.signal);
+        if (controller.signal.aborted) return;
+        source = liveSseGateway.connect(
+          contestId,
+          userHandles,
+          applySnapshot,
+          applyPatch,
+          handleState,
+          () => {
+            if (!hasLoadedInitialData.current) track({ kind: 'loading_failed', mode: 'live' });
+            setIsUpdateStale(true);
+          },
+        );
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          if (!hasLoadedInitialData.current) track({ kind: 'loading_failed', mode: 'live' });
+          setLoadingStage(error instanceof Error ? error.message : 'Unable to connect to live backend');
+          setIsUpdateStale(true);
+        }
+      }
+    };
+
+    connect();
+    return () => {
+      controller.abort();
+      source?.close();
+    };
+  }, [
+    applyProjection,
+    isContestReady,
+    contestError,
+    completeInitialLoad,
+    contestId,
+    contestType,
+    setContestInfo,
+    useLiveBackend,
+    userHandles,
+  ]);
+
+  const retryRequest = useRef<AbortController | undefined>(undefined);
+  const [manualHacks, setManualHacks] = useState<{ key: string; hacks: Hack[]; complete: boolean }>();
+  const [retryingKey, setRetryingKey] = useState<string>();
+  useEffect(() => () => {
+    retryRequest.current?.abort();
+    retryRequest.current = undefined;
+  }, [hackSourceKey]);
+
+  const manualResult = manualHacks?.key === hackSourceKey ? manualHacks : undefined;
+  const visibleHacks = useMemo(() => manualResult ? mergeHacks(hacks, manualResult.hacks) : hacks, [hacks, manualResult]);
+  const hacksIncomplete = globalStandings?.contest.type === 'CF' && !manualResult?.complete
+    && ((useLiveBackend && remoteHacksIncomplete)
+      || hackCoverageIncomplete(globalStandings, visibleHacks, hacksLoaded));
+  const retryHacks = async () => {
+    if (!contestId || retryRequest.current) return;
+    const controller = new AbortController();
+    retryRequest.current = controller;
+    setRetryingKey(hackSourceKey);
+    try {
+      const [official, incoming] = await Promise.all([
+        codeforcesLiveContestGateway.getStandings(contestId, controller.signal),
+        codeforcesLiveContestGateway.getHacks(contestId, controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      setManualHacks({
+        key: hackSourceKey,
+        hacks: incoming.filter((hack) => selectsHack(hack, userHandles)),
+        complete: !hackCoverageIncomplete(official, incoming, true),
+      });
+    } catch {
+      // The incomplete indicator remains available for a subsequent retry.
+    } finally {
+      if (retryRequest.current === controller) {
+        retryRequest.current = undefined;
+        setRetryingKey(undefined);
+      }
+    }
+  };
+
+  useEffect(() => { finishedHackRetrySince.current = undefined; }, [hackSourceKey]);
+
+  useEffect(() => {
+    if (useLiveBackend || !contestId || !isContestReady || globalStandings?.contest.type !== 'CF' || (isContestFinished && !hacksIncomplete)) return;
+    const controller = new AbortController();
+    if (isContestFinished && finishedHackRetrySince.current === undefined) finishedHackRetrySince.current = Date.now();
+    const load = async () => {
+      if (finishedHackRetrySince.current !== undefined && Date.now() - finishedHackRetrySince.current >= 600_000) return;
+      if (lastHackFetch.current.key === hackSourceKey && Date.now() - lastHackFetch.current.time < 30_000) return;
+      lastHackFetch.current = { key: hackSourceKey, time: Date.now() };
+      const finalData = isContestFinished ? Promise.all([
+        codeforcesLiveContestGateway.getStandings(contestId, controller.signal),
+        codeforcesLiveContestGateway.getSubmissions(contestId, userHandles, controller.signal),
+      ]).then(([official, remote]) => {
+        if (!controller.signal.aborted) applyProjection(official, remote, true);
+      }).catch(() => {}) : Promise.resolve();
+      try {
+        const incoming = await codeforcesLiveContestGateway.getHacks(contestId, controller.signal);
+        if (controller.signal.aborted) return;
+        setHacks((previous) => mergeHacks(previous, incoming.filter((hack) => selectsHack(hack, userHandles))));
+        setHacksLoaded(true);
+      } catch {
+        if (!controller.signal.aborted) setHacksLoaded(false);
+      }
+      await finalData;
+    };
+    // Do not restart the 30 second cadence when the phase changes.
+    const timer = window.setInterval(load, 30_000);
+    void load();
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [contestId, isContestReady, useLiveBackend, userHandles, isContestFinished,
+    hackSourceKey, hacksIncomplete, applyProjection, globalStandings?.contest.type]);
+
+  const awaitingVerdicts = hasPendingContestJudging(submissions, globalStandings?.contest.durationSeconds || 0);
+  useInterval(async () => {
+    setIsPaused(true);
+    if (contestId && userHandles.length > 0 && contestType) await fetchSubmissions();
+    setIsPaused(false);
+  }, useLiveBackend || isPaused || !isContestReady || (isContestFinished && !awaitingVerdicts && !isUpdateStale) ? null
+    : isContestFinished ? 30_000 : delay);
+
+  return {
+    hacks: visibleHacks,
+    hacksIncomplete,
+    retryHacks,
+    hacksLoading: retryingKey === hackSourceKey,
+    submissions,
+    newSubmissionsCount,
+    localStandings,
+    globalStandings,
+    isLoading,
+    loadingProgress,
+    loadingStage: contestError ?? loadingStage,
+    isPaused,
+    isContestFinished,
+    isUpdateStale,
+  };
+};

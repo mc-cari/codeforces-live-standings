@@ -15,6 +15,8 @@ export interface LiveContestGateway {
 
 // Application-owned messages: transport adapters map their DTOs into these models.
 export type LiveSnapshot = {
+  hacks?: Hack[];
+  hacksIncomplete?: boolean;
   revision: number;
   contest: Contest;
   standings: Standings;
@@ -22,7 +24,8 @@ export type LiveSnapshot = {
   health: { state: string };
 };
 
-export type LivePatch = Omit<LiveSnapshot, 'submissions'> & {
+export type LivePatch = Omit<LiveSnapshot, 'submissions' | 'hacks'> & {
+  hackUpserts?: Hack[];
   submissionUpserts: Submission[];
 };
 

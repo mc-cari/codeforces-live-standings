@@ -1,3 +1,4 @@
+import { cellKey } from '@/src/shared/freeze/projection';
 import { hasPendingContestJudging } from '@/src/shared/domain/judging';
 import { mergeHacks, selectsHack, selectsParty, hackCoverageIncomplete, type Hack } from '@/src/shared/domain/hacks';
 import { useFreeze } from '@/src/shared/freeze/useFreeze';
@@ -374,9 +375,11 @@ export default function ReplayPage() {
     });
   const snapshot = freeze.cutoff !== undefined ? freeze.projection : replaySnapshot;
   const cinematicSubmissions = useMemo(() => {
-    if (freeze.cutoff !== undefined) return snapshot?.submissions || [];
     if (!snapshot) return [];
-    const testingRows = events.filter((event) => testingSubmissions.has(event.id)).map((submission) => ({
+    const testingRows = events.filter((event) => testingSubmissions.has(event.id) && (
+      !freeze.active || freeze.cutoff === undefined || event.relativeTimeSeconds < freeze.cutoff
+      || freeze.revealed.has(cellKey(getName(event.author), event.problem.index))
+    )).map((submission) => ({
       ...submission,
       author: {
         ...submission.author,
@@ -389,7 +392,7 @@ export default function ReplayPage() {
     return [...testingRows, ...snapshot.submissions]
       .sort((first, second) => second.id - first.id)
       .slice(0, MAX_SUBMISSIONS_IN_MEMORY);
-  }, [events, snapshot, testingSubmissions, freeze.cutoff]);
+  }, [events, snapshot, testingSubmissions, freeze.active, freeze.cutoff, freeze.revealed]);
 
   if (isLoading) {
     return <ContestLoading progress={loadingProgress} stage={loadingStage} />;
@@ -410,7 +413,7 @@ export default function ReplayPage() {
         contestId={String(contestId || '')}
         mode="REPLAY"
         statusTone={isPlaying ? 'live' : 'paused'}
-        controls={<ShareSetupButton getUrl={() => {
+        controls={<ShareSetupButton setupKey={JSON.stringify([router.asPath, elapsedSeconds, speed, isPlaying])} getUrl={() => {
           const url = new URL(window.location.href);
           url.searchParams.set('startTime', String(elapsedSeconds / 60));
           url.searchParams.set('playbackSpeed', String(speed));
@@ -494,6 +497,7 @@ export default function ReplayPage() {
               hacksLoading={hacksLoading}
               focused={freeze.focused}
               submissions={cinematicSubmissions as unknown as Submission[]}
+              isVisible={mobilePanel === 'submissions'}
               newSubmissionsCount={testingSubmissions.size}
               globalStandings={snapshot.standings as unknown as Standings}
               userRank={userRank}

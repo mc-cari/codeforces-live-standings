@@ -1,23 +1,44 @@
 import { hackPoints, type Hack } from '@/src/shared/domain/hacks';
 import { MAX_SUBMISSIONS_IN_MEMORY } from '@/src/shared/config/contestTiming';
 import UserHandle from './UserHandle';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import type { Standings, Submission } from '@/src/shared/domain/contest';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import LiveSubmission from './LiveSubmission';
 
 export default function LiveSubmissionsList({
-  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '',
+  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '', isVisible = true,
 } :
 { hacks?: Hack[]; hacksIncomplete?: boolean; retryHacks?: () => void; hacksLoading?: boolean;
-  focused?: string; submissions : Submission[], newSubmissionsCount : number,
+  focused?: string; isVisible?: boolean; submissions : Submission[], newSubmissionsCount : number,
   globalStandings : Standings | undefined,
   userRank : Map<string, string> }) {
   const reduced = useReducedMotion();
   const entries = [
-    ...submissions.map((submission) => ({ kind: 'submission' as const, key: `submission:${submission.id}`, time: submission.creationTimeSeconds, submission })),
+    ...submissions.map((submission, position) => ({ kind: 'submission' as const, key: `submission:${submission.id}`, time: submission.creationTimeSeconds, submission, position })),
     ...hacks.map((hack) => ({ kind: 'hack' as const, key: `hack:${hack.id}`, time: hack.creationTimeSeconds, hack })),
   ].sort((a, b) => b.time - a.time || b.key.localeCompare(a.key)).slice(0, MAX_SUBMISSIONS_IN_MEMORY);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focused.startsWith('hack:')) return undefined;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    let timer: number | undefined;
+    const scroll = () => {
+      window.clearTimeout(timer);
+      if (!isVisible && !desktop.matches) return;
+      timer = window.setTimeout(() => {
+        const row = Array.from(panel.current?.querySelectorAll<HTMLElement>('[data-feed-key]') || [])
+          .find((entry) => entry.dataset.feedKey === focused);
+        row?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'instant' : 'smooth' });
+      }, reduced ? 0 : 400);
+    };
+    scroll();
+    desktop.addEventListener('change', scroll);
+    return () => {
+      desktop.removeEventListener('change', scroll);
+      window.clearTimeout(timer);
+    };
+  }, [focused, isVisible, reduced]);
   return (
     <div className="flex flex-col h-full w-full">
       <div
@@ -32,9 +53,9 @@ export default function LiveSubmissionsList({
         <span>Hack details may be incomplete</span>
         {retryHacks && <button type="button" onClick={retryHacks} disabled={hacksLoading} className="min-h-11 px-2 underline focus-visible:outline-2">{hacksLoading ? 'Loading…' : 'Retry'}</button>}
       </div>}
-      <div className="flex flex-col-reverse overflow-y-auto scrollbar-hide flex-grow">
+      <div ref={panel} className="flex flex-col-reverse overflow-y-auto scrollbar-hide flex-grow">
         <AnimatePresence initial={false}>
-          {entries.map((entry, index) => (
+          {entries.map((entry) => (
             <motion.div
               layout={reduced ? false : "position"}
               initial={reduced ? false : { opacity: 0, y: 32 }}
@@ -59,7 +80,7 @@ export default function LiveSubmissionsList({
                 {entry.hack.creationTimeSeconds - (globalStandings?.contest.startTimeSeconds || 0) > (globalStandings?.contest.durationSeconds || 0) && <span className="text-[#91a3ba]">After contest</span>}
               </div> : <LiveSubmission
                 submission={entry.submission}
-                isNew={index < newSubmissionsCount}
+                isNew={entry.position < newSubmissionsCount}
                 userCount={globalStandings?.rows.length as number}
                 userRank={userRank}
                 isGym={globalStandings?.contest.type === 'GYM'}

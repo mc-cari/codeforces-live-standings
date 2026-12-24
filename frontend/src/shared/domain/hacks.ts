@@ -13,9 +13,9 @@ export type Hack = {
 export const sanitizeHack = (hack: Hack): Hack => ({
   id: hack.id, creationTimeSeconds: hack.creationTimeSeconds,
   hacker: { members: hack.hacker.members.map(({ handle }) => ({ handle })),
-    teamName: hack.hacker.teamName, participantType: hack.hacker.participantType },
+    teamId: hack.hacker.teamId, teamName: hack.hacker.teamName, participantType: hack.hacker.participantType },
   defender: { members: hack.defender.members.map(({ handle }) => ({ handle })),
-    teamName: hack.defender.teamName, participantType: hack.defender.participantType },
+    teamId: hack.defender.teamId, teamName: hack.defender.teamName, participantType: hack.defender.participantType },
   problem: { index: hack.problem.index }, verdict: hack.verdict || 'TESTING',
 });
 
@@ -31,20 +31,37 @@ export const selectsHack = (hack: Hack, handles: string[]) =>
   selectsParty(hack.hacker, handles) || selectsParty(hack.defender, handles);
 
 export const sameParty = (first: PartyNameSource, second: PartyNameSource) =>
-  first.participantType === second.participantType && (
+  first.participantType === second.participantType && (first.teamId && second.teamId ? first.teamId === second.teamId : (
     Boolean(first.teamName && second.teamName && first.teamName.toLowerCase() === second.teamName.toLowerCase())
     || first.members.some((member) => second.members.some((other) => member.handle.toLowerCase() === other.handle.toLowerCase()))
-  );
+  ));
 
 export const hackPoints = (type: string, verdict: string) => type !== 'CF' ? 0
   : verdict === 'HACK_SUCCESSFUL' ? 100 : verdict === 'HACK_UNSUCCESSFUL' ? -50 : 0;
 
+const partyKey = (party: PartyNameSource) => {
+  const members = party.members.map(({ handle }) => handle.toLowerCase()).sort();
+  const identity = party.teamId || (members.length ? members.join(';') : party.teamName?.toLowerCase());
+  return JSON.stringify([party.participantType, identity]);
+};
+
 export const hackCoverageIncomplete = (standings: {
   contest: { phase: string };
   rows: Array<{ party: PartyNameSource; successfulHackCount: number; unsuccessfulHackCount: number }>;
-}, hacks: Hack[], loaded: boolean) => !loaded || standings.contest.phase !== 'FINISHED'
-  || standings.rows.some((row) => {
-    const own = mergeHacks([], hacks).filter((hack) => sameParty(hack.hacker, row.party));
-    return own.filter((hack) => hack.verdict === 'HACK_SUCCESSFUL').length !== (row.successfulHackCount || 0)
-      || own.filter((hack) => hack.verdict === 'HACK_UNSUCCESSFUL').length !== (row.unsuccessfulHackCount || 0);
+}, hacks: Hack[], loaded: boolean) => {
+  if (!loaded || standings.contest.phase !== 'FINISHED') return true;
+  const totals = new Map<string, { wins: number; losses: number }>();
+  for (const hack of mergeHacks([], hacks)) {
+    if (hack.verdict === 'TESTING') return true;
+    const key = partyKey(hack.hacker);
+    const count = totals.get(key) ?? { wins: 0, losses: 0 };
+    count.wins += Number(hack.verdict === 'HACK_SUCCESSFUL');
+    count.losses += Number(hack.verdict === 'HACK_UNSUCCESSFUL');
+    totals.set(key, count);
+  }
+  return standings.rows.some((row) => {
+    const count = totals.get(partyKey(row.party));
+    return (count?.wins ?? 0) !== (row.successfulHackCount || 0)
+      || (count?.losses ?? 0) !== (row.unsuccessfulHackCount || 0);
   });
+};

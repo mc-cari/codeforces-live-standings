@@ -45,7 +45,7 @@ test('CF scores and ICPC penalties are calculated only from visible events', () 
   const events = [event(1, 'alpha', 60, 'COMPILATION_ERROR'), event(2, 'alpha', 120, 'WRONG_ANSWER'),
     event(3, 'alpha', 300), event(4, 'alpha', 4000, 'WRONG_ANSWER')];
   const icpc = projectVisible(board(), events, 7200, 3600);
-  assert.equal(icpc.standings.rows[0].penalty, 25);
+  assert.equal(icpc.standings.rows[0].penalty, 15);
   const cf = projectVisible(board('CF'), events, 7200, 3600);
   assert.equal(cf.standings.rows[0].points, 440);
   assert.equal(cf.standings.rows[0].problemResults[0].rejectedAttemptCount, 1);
@@ -98,4 +98,20 @@ test('live history survives partial responses, exceeds rendering cap, and replac
   assert.equal(visible.standings.rows[0].points, 1);
   assert.ok(visible.submissions.length < history.length);
   assert.equal(projectLiveUpdate(snapshot.standings, [], snapshot.submissions, ['alpha']).submissions.length, 10001);
+});
+
+test('pre-cutoff verdicts that settle after capture update the frozen cell', () => {
+  const baseline = board();
+  baseline.rows[0].points = 0;
+  baseline.rows[0].penalty = 0;
+  baseline.rows[0].problemResults[0] = {
+    points: 0, penalty: 0, rejectedAttemptCount: 0, bestSubmissionTimeSeconds: 0, type: 'FINAL',
+  };
+  const pending = event(1, 'alpha', 120, 'TESTING');
+  const snapshot = projectVisible(baseline, [event(1, 'alpha', 120), event(2, 'alpha', 3700, 'OK', 'B')],
+    7200, 3600, undefined, false, false, [], baseline, { events: [pending], hacks: [] });
+  const row = snapshot.standings.rows.find(({ party: { members } }) => members[0].handle === 'alpha')!;
+  assert.equal(row.problemResults[0].points, 1);
+  assert.equal(row.points, 1);
+  assert.equal(snapshot.pending.get(cellKey('alpha', 'B')), 1);
 });

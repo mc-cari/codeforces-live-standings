@@ -163,6 +163,19 @@ func TestCancellationWhileQueuedDoesNotRecordAPICall(t *testing.T) {
 	}
 }
 
+func TestInitialUpdateKeepsStandingsWhenStatusFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/contest.standings" {
+			_, _ = io.WriteString(w, `{"status":"OK","result":{"contest":{"id":123,"phase":"CODING"},"problems":[],"rows":[]}}`)
+		} else {
+			http.Error(w, "temporary outage", http.StatusBadGateway)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL+"/", server.Client(), 0)
+	got, err := client.InitialUpdate(t.Context(), 123)
+	if err != nil || got.Standings.Contest.ID != 123 || !got.Stale || len(got.Submissions) != 0 {
+		t.Fatalf("expected a stale standings view: %+v, %v", got, err)
 	}
 }
 
@@ -186,3 +199,5 @@ func TestFetchHacksDiscardsTestAndJudgeProtocols(t *testing.T) {
 	}
 	if strings.Contains(string(body), "private test") || strings.Contains(string(body), "judgeProtocol") {
 		t.Fatal("hack test details retained")
+	}
+}

@@ -1,5 +1,5 @@
 import type { Submission } from '../../../shared/domain/contest.ts';
-import { isContestSubmission, isPendingJudgment } from '../../../shared/domain/judging.ts';
+import { isContestSubmission } from '../../../shared/domain/judging.ts';
 import getName from '../../../shared/domain/party.ts';
 import { cellKey } from '../../../shared/freeze/projection.ts';
 
@@ -43,7 +43,7 @@ export function presentSystemJudging(
     const entry = { id, contestId, author, problem };
     if (cutoff !== undefined && submission.relativeTimeSeconds >= cutoff
       && !revealed.has(cellKey(getName(author), problem.index))) {
-      return { ...entry, status: isPendingJudgment(submission) ? 'judging' : 'hidden' };
+      return { ...entry, status: 'hidden' };
     }
     if (!verdict || verdict === 'SUBMITTED') return { ...entry, status: 'judging' };
     return { ...entry, status: 'progress', verdict, passedTestCount };

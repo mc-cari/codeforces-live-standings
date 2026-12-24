@@ -35,6 +35,9 @@ test('live Codeforces contest 566: replay hack scores match the current official
   assert.equal(hackCoverageIncomplete(standings, hacks, true), false, 'Upstream hack details are incomplete');
   assert.ok(hacks.some((hack) => hack.verdict === 'HACK_SUCCESSFUL'));
   assert.ok(hacks.some((hack) => hack.verdict === 'HACK_UNSUCCESSFUL'));
+  const timedHack = hacks.find((hack) => hack.id === 160429);
+  assert.ok(timedHack, 'Expected the recorded successful hack');
+  assert.equal(timedHack.creationTimeSeconds - standings.contest.startTimeSeconds, 1941);
   assert.ok(submissions.some((submission) => submission.verdict === 'CHALLENGED'));
   const result = projectVisible(standings, submissions, standings.contest.durationSeconds,
     undefined, undefined, false, false, hacks);

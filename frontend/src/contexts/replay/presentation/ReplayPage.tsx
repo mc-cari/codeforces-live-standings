@@ -72,8 +72,6 @@ export default function ReplayPage() {
     setHacks([]);
     setHacksLoaded(false);
   }
-  const [hackRetry, setHackRetry] = useState(0);
-  const [hacksLoading, setHacksLoading] = useState(false);
   const [events, setEvents] = useState<ReplaySubmission[]>([]);
   const [userRank, setUserRank] = useState<Map<string, string>>(new Map<string, string>());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -101,20 +99,35 @@ export default function ReplayPage() {
   }, []);
 
   useEffect(() => {
-    if (!router.isReady || typeof contestId !== 'string' || !contestType || userHandles.length === 0) return;
+    if (!router.isReady || typeof contestId !== 'string' || !finalStandings
+      || finalStandings.contest.type !== 'CF' || userHandles.length === 0
+      || (contestId === '1735' && getQueryValue(demo) === 'true')) return;
     const controller = new AbortController();
-    if (contestId === '1735' && getQueryValue(demo) === 'true') {
-      return;
-    }
-    codeforcesReplayGateway.getHacks(contestId, controller.signal).then((incoming) => {
-      if (controller.signal.aborted) return;
-      setHacks((previous) => mergeHacks(previous, incoming.filter((hack) => selectsHack(hack, userHandles))));
-      setHacksLoaded(true);
-    }).catch(() => { if (!controller.signal.aborted) setHacksLoaded(false); })
-      .finally(() => { if (!controller.signal.aborted) setHacksLoading(false); });
-    return () => controller.abort();
-  }, [contestId, contestType, demo, userHandles, router.isReady, hackRetry]);
-  const hacksIncomplete = !finalStandings || hackCoverageIncomplete(finalStandings, hacks, hacksLoaded || (contestId === '1735' && getQueryValue(demo) === 'true'));
+    const retryUntil = Date.now() + 600_000;
+    let retryTimer: number | undefined;
+    let knownHacks: Hack[] = [];
+    const loadHacks = async () => {
+      if (controller.signal.aborted || Date.now() >= retryUntil) return;
+      try {
+        const incoming = await codeforcesReplayGateway.getHacks(contestId, controller.signal);
+        if (controller.signal.aborted) return;
+        knownHacks = mergeHacks(knownHacks, incoming.filter((hack) => selectsHack(hack, userHandles)));
+        setHacks(knownHacks);
+        setHacksLoaded(true);
+        if (!hackCoverageIncomplete(finalStandings, knownHacks, true)) return;
+      } catch {
+        if (controller.signal.aborted) return;
+      }
+      retryTimer = window.setTimeout(loadHacks, 30_000);
+    };
+    void loadHacks();
+    return () => {
+      controller.abort();
+      window.clearTimeout(retryTimer);
+    };
+  }, [contestId, demo, finalStandings, userHandles, router.isReady]);
+  const hacksIncomplete = finalStandings?.contest.type === 'CF'
+    && hackCoverageIncomplete(finalStandings, hacks, hacksLoaded || (contestId === '1735' && getQueryValue(demo) === 'true'));
 
   useEffect(() => {
     if (!router.isReady) return undefined;
@@ -493,9 +506,6 @@ export default function ReplayPage() {
           <div className="h-full overflow-hidden rounded-sm broadcast-panel">
             <LiveSubmissionsList
               hacks={snapshot.hacks}
-              hacksIncomplete={hacksIncomplete}
-              retryHacks={() => { setHacksLoading(true); setHackRetry((version) => version + 1); }}
-              hacksLoading={hacksLoading}
               focused={freeze.focused}
               submissions={cinematicSubmissions as unknown as Submission[]}
               isVisible={mobilePanel === 'submissions'}

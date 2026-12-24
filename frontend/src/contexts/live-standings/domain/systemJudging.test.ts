@@ -40,7 +40,7 @@ test('post-cutoff judging rows expose neither the verdict nor the test count bef
   const hidden = submission(2, 300);
   const settled = { ...hidden, verdict: 'WRONG_ANSWER', passedTestCount: 24 };
   const testRow = presentSystemJudging([visible, hidden], 300, new Set());
-  assert.deepEqual(testRow.map(({ status }) => status), ['progress', 'judging']);
+  assert.deepEqual(testRow.map(({ status }) => status), ['progress', 'hidden']);
   assert.deepEqual(Object.keys(testRow[1]).sort(), ['author', 'contestId', 'id', 'problem', 'status']);
   const hiddenResult = presentSystemJudging([settled], 300, new Set())[0];
   assert.equal(hiddenResult.status, 'hidden');

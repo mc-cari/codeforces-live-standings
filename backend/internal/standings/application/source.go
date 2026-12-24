@@ -26,7 +26,7 @@ func (source pollingSource) InitialUpdate(ctx context.Context, id int) (ContestU
 		return ContestUpdate{}, err
 	}
 	phase := update.Standings.Contest.Phase
-	if phase != "BEFORE" && phase != "CODING" && !strings.EqualFold(phase, "FINISHED") {
+	if phase != "BEFORE" && phase != "CODING" && phase != "PENDING_SYSTEM_TEST" && phase != "SYSTEM_TEST" && !strings.EqualFold(phase, "FINISHED") {
 		return ContestUpdate{}, fmt.Errorf("contest is %s", phase)
 	}
 	update.Finished = false // Polling confirms completion across consecutive polls.
@@ -44,6 +44,12 @@ func (source pollingSource) run(ctx context.Context, session *Session) {
 			return
 		}
 	}
+	var hacks <-chan hackResult
+	if contest.Type == "CF" {
+		hackCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		hacks = source.pollHacks(hackCtx, contest.ID)
+	}
 	if !session.poll(ctx, source.gateway) {
 		return
 	}
@@ -55,6 +61,11 @@ func (source pollingSource) run(ctx context.Context, session *Session) {
 			if !session.poll(ctx, source.gateway) {
 				return
 			}
+			if session.finishedPolls >= 2 {
+				ticker.Reset(30 * time.Second)
+			}
+		case result := <-hacks:
+			session.applyHackResult(result)
 		case <-ctx.Done():
 			return
 		}
@@ -93,4 +104,32 @@ func resolveAndSavePenalty(repository Repository, standings *domain.Standings, p
 		return repository.SavePenaltyRule(standings.Contest.ID, *standings.ICPCPenaltyRule)
 	}
 	return nil
+}
+
+type hackResult struct {
+	hacks []domain.Hack
+	err   error
+}
+
+func (source pollingSource) pollHacks(ctx context.Context, id int) <-chan hackResult {
+	results := make(chan hackResult, 1)
+	go func() {
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			hacks, err := source.gateway.FetchHacks(ctx, id)
+			select {
+			case results <- hackResult{hacks, err}:
+			case <-ctx.Done():
+				return
+			}
+			timer.Reset(30 * time.Second)
+		}
+	}()
+	return results
 }

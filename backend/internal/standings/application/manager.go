@@ -155,6 +155,12 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 		session.entities = initial.Entities
 	}
 	session.stale = initial.Stale
+	if standings.Authoritative {
+		session.hacksLoaded = true
+		for _, hack := range initial.Hacks {
+			session.hacks[hack.ID] = hack
+		}
+	}
 	session.finished = initial.Finished
 	if session.finished {
 		session.finishedAt = time.Now()

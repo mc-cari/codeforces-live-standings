@@ -165,3 +165,20 @@ test('sharing provides a selectable URL when clipboard permission is unavailable
   expect(await page.getByLabel('Share link').evaluate((input: HTMLInputElement) => input.selectionEnd! - input.selectionStart!))
     .toBeGreaterThan(0);
 });
+
+test('replay invalidates a failed share link when playback settings change', async ({ page }) => {
+  await mocks(page);
+  await page.goto(link('replay'));
+  await expect(page.getByTestId('contest-ribbon')).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async () => { throw new Error('Clipboard unavailable'); },
+    } });
+  });
+  await page.getByRole('button', { name: 'Share setup' }).click();
+  await expect(page.getByLabel('Share link')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Speed' }).selectOption('15');
+  await expect(page.getByLabel('Share link')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Share setup' }).click();
+  await expect(page.getByLabel('Share link')).toHaveValue(/playbackSpeed=15/);
+});

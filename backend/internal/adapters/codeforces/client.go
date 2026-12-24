@@ -144,9 +144,31 @@ func transportOutcome(err error) string {
 	return "transport_error"
 }
 
+// InitialUpdate initializes the application view before browsers subscribe.
+func (client *Client) InitialUpdate(ctx context.Context, id int) (application.ContestUpdate, error) {
+	standings, err := client.FetchStandings(ctx, id)
+	if err != nil {
+		return application.ContestUpdate{}, err
+	}
+	if standings.Contest.Phase == "BEFORE" {
+		return application.ContestUpdate{Standings: standings, Submissions: make(map[int]domain.Submission)}, nil
+	}
+	submissions, err := client.FetchSubmissions(ctx, id)
+	if err != nil {
+		if ctx.Err() != nil {
+			return application.ContestUpdate{}, ctx.Err()
+		}
+		return application.ContestUpdate{Standings: standings, Stale: true}, nil
+	}
+	all := make(map[int]domain.Submission, len(submissions))
+	for _, submission := range submissions {
+		all[submission.ID] = submission
+	}
+	return application.ContestUpdate{Standings: standings, Submissions: all}, nil
 }
 
 func (client *Client) FetchHacks(ctx context.Context, contestID int) ([]domain.Hack, error) {
 	var result []domain.Hack
 	err := client.fetch(ctx, "contest.hacks", contestID, &result)
 	return result, err
+}

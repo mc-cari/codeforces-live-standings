@@ -203,9 +203,17 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 		standings.Rows = append(standings.Rows, normalized)
 	}
 	submissions := make(map[int]domain.Submission)
+	hacks := make(map[int]domain.Hack)
 	for _, payload := range entities["submissions"] {
 		var item entity
 		_ = json.Unmarshal(payload, &item)
+		if raw := item.Live.Fields["codeforces.hack"]; raw != "" {
+			var hack domain.Hack
+			if err := json.Unmarshal([]byte(raw), &hack); err != nil {
+				return application.ContestUpdate{}, err
+			}
+			hacks[hack.ID] = hack
+		}
 		raw := item.Live.Fields["codeforces.submission"]
 		if raw == "" {
 			continue
@@ -224,5 +232,23 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 			retained[resource][key] = data
 		}
 	}
-	return application.ContestUpdate{Standings: standings, Submissions: submissions, Entities: retained, Finished: finished}, nil
+	hackList := make([]domain.Hack, 0, len(hacks))
+	rowIndex := make(map[string]int, len(standings.Rows))
+	for i, row := range standings.Rows {
+		rowIndex[domain.PartyIdentity(row.Party)] = i
+	}
+	for _, hack := range hacks {
+		hackList = append(hackList, hack)
+		if i, ok := rowIndex[domain.PartyIdentity(hack.Hacker)]; ok {
+			row := &standings.Rows[i]
+			switch hack.Verdict {
+			case "HACK_SUCCESSFUL":
+				row.SuccessfulHackCount++
+			case "HACK_UNSUCCESSFUL":
+				row.UnsuccessfulHackCount++
+			}
+		}
+	}
+
+	return application.ContestUpdate{Standings: standings, Submissions: submissions, Hacks: hackList, Entities: retained, Finished: finished}, nil
 }

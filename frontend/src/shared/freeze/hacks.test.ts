@@ -134,3 +134,19 @@ test('real contest 566 reconstruction matches official totals and latest CHALLEN
     assert.equal(score(after, 'Misha100896') - score(before, 'Misha100896'), hackPoints('CF', hack.verdict));
   }
 });
+
+test('late pre-cutoff hack verdicts update the baseline without counting earlier wins twice', () => {
+  const baseline = board();
+  baseline.rows[0].points = 100;
+  baseline.rows[0].successfulHackCount = 1;
+  const oldWin = hack(1, 100);
+  const pending = hack(2, 200, 'TESTING');
+  const late = hack(2, 200, 'HACK_UNSUCCESSFUL');
+  const unseen = hack(3, 300);
+  const view = projectVisible(baseline, [], 7200, 3600, undefined, false, false, [oldWin, late, unseen],
+    baseline, { events: [], hacks: [oldWin, pending] });
+  assert.equal(score(view), 150);
+  const row = view.standings.rows.find(({ party: { members } }) => members[0].handle === 'alpha')!;
+  assert.equal(row.successfulHackCount, 2);
+  assert.equal(row.unsuccessfulHackCount, 1);
+});

@@ -19,13 +19,16 @@ export default function StandingsList({
   const reduced = useReducedMotion();
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    // Measure after row movement so the focused cell is scrolled to its new position.
-    if (!isVisible) return undefined;
-    const timer = window.setTimeout(() => {
-      const element = Array.from(panel.current?.querySelectorAll<HTMLElement>('[data-freeze-cell]') || [])
-        .find((cell) => cell.dataset.freezeCell === focused);
-      const scroller = panel.current;
-      if (element && scroller) {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    let timer: number | undefined;
+    const scroll = () => {
+      window.clearTimeout(timer);
+      if (!isVisible && !desktop.matches) return;
+      timer = window.setTimeout(() => {
+        const scroller = panel.current;
+        const element = Array.from(scroller?.querySelectorAll<HTMLElement>('[data-freeze-cell]') || [])
+          .find((cell) => cell.dataset.freezeCell === focused);
+        if (!element || !scroller) return;
         const bounds = element.getBoundingClientRect();
         const container = scroller.getBoundingClientRect();
         if (bounds.top < container.top || bounds.bottom > container.bottom) {
@@ -34,9 +37,14 @@ export default function StandingsList({
             behavior: reduced ? 'instant' : 'smooth',
           });
         }
-      }
-    }, reduced ? 0 : 450);
-    return () => window.clearTimeout(timer);
+      }, reduced ? 0 : 450);
+    };
+    scroll();
+    desktop.addEventListener('change', scroll);
+    return () => {
+      desktop.removeEventListener('change', scroll);
+      window.clearTimeout(timer);
+    };
   }, [focused, reduced, isVisible]);
   const problemsSolved : Map<string, number> = new Map<string, number>();
 

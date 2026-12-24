@@ -81,10 +81,11 @@ details are missing. Late arrivals and replays reconstruct from available timest
 Ordinary live standings, instant unfreeze, and completed reveals use authoritative totals.
 
 Hack loading is optional. **Hack details may be incomplete** remains visible during live contests,
-on fetch failure, or when selected participants' hack counts disagree with official standings.
+on fetch failure, or when hack counts disagree with official standings, including for viewers who selected only defenders.
 Codeforces [publishes full hack details only after some delay](https://codeforces.com/apiHelp/methods#contest.hacks).
-Live collection requests hacks initially and at most every 30 seconds through the existing
-limiter; missing/inconsistent final data is retried for up to 10 minutes. Replay provides **Retry**.
+Direct live collection requests hacks separately from standings, at most every 30 seconds through
+the existing limiter. It retries missing final data for up to 10 minutes. Live and replay viewers
+can select **Retry** when details remain incomplete. The live-v3 path uses the converter’s hack feed.
 A frozen reveal with missing data retains its available projection until retry or unfreeze.
 Latest records merge by ID in memory across partial/failed responses. Hack tests and judge
 protocols are discarded, and database retention is unchanged.

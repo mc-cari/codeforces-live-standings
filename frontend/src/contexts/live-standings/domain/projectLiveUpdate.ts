@@ -67,5 +67,47 @@ export const projectLiveUpdate = (
     ...(penalty !== undefined ? { icpcPenaltyRule: { minutes: penalty, source: 'observed' } } : {}),
     rows: officialStandings.rows.filter((row) => hasSelectedMember(row.party, selected)),
   };
-  const retained = new Map(previousSubmissions.map((submission) => [submission.id, submission]));
-  selectedRemote.forEach((submission) => retained.set(submission.id, submission));
+  const previousIds = new Set(previousSubmissions.map((submission) => submission.id));
+  const submissionsById = new Map<number, Submission>();
+  if (!authoritative) previousSubmissions.forEach((submission) => submissionsById.set(submission.id, submission));
+  selectedRemote.forEach((submission) => submissionsById.set(submission.id, submission));
+  const standings = authoritative
+    ? filteredStandings
+    : addMissingParticipantRows(filteredStandings, [...submissionsById.values()], getName);
+  const localStandings = calculateLocalStandings(standings, selectedHandles, authoritative);
+  const solvedProblems = new Map<string, Set<string>>();
+  const submissions = Array.from(submissionsById.values())
+    .sort((first, second) => (
+      first.relativeTimeSeconds - second.relativeTimeSeconds || first.id - second.id
+    ))
+    .map((submission) => {
+      if (authoritative) return {
+        ...submission,
+        author: { ...submission.author, members: [...submission.author.members] },
+      };
+      const name = getName(submission.author);
+      const solved = solvedProblems.get(name) || new Set<string>();
+      if (submission.verdict === 'OK') solved.add(submission.problem.index);
+      solvedProblems.set(name, solved);
+      return {
+        ...submission,
+        author: {
+          ...submission.author,
+          members: [...submission.author.members],
+          rank: localStandings.get(name) ?? selectedHandles.length,
+        },
+        numberOfProblems: solved.size,
+      };
+    })
+    .reverse();
+
+  const newSubmissionCount = submissions.filter((submission) => !previousIds.has(submission.id)).length;
+
+  return {
+    standings,
+    localStandings,
+    submissions,
+    newSubmissionCount,
+    isFinished: standings.contest.phase === 'FINISHED',
+  };
+};

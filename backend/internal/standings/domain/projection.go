@@ -48,7 +48,7 @@ func Project(contest Contest, source *Standings, all map[int]Submission, handles
 	}
 	positions := friendPositions(standings)
 	for i := range standings.Rows {
-		standings.Rows[i].Party.Rank = positions[partyIdentity(standings.Rows[i].Party)]
+		standings.Rows[i].Party.Rank = positions[PartyIdentity(standings.Rows[i].Party)]
 	}
 	return standings, decorateSubmissions(all, handles, standings)
 }
@@ -69,7 +69,7 @@ func friendPositions(standings Standings) map[string]int {
 		if tied {
 			position = previousPosition
 		}
-		positions[partyIdentity(row.Party)] = position
+		positions[PartyIdentity(row.Party)] = position
 		previousPoints, previousPenalty, previousPosition = row.Points, row.Penalty, position
 		previousRank = row.Rank
 	}
@@ -83,7 +83,7 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	for _, submission := range all {
 		if handles.Selects(submission.Author) {
 			copy := submission
-			copy.Author.Rank = positions[partyIdentity(copy.Author)]
+			copy.Author.Rank = positions[PartyIdentity(copy.Author)]
 			result = append(result, copy)
 		}
 	}
@@ -95,7 +95,7 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	})
 	solved := make(map[string]map[string]bool)
 	for index := range result {
-		name := partyIdentity(result[index].Author)
+		name := PartyIdentity(result[index].Author)
 		if solved[name] == nil {
 			solved[name] = make(map[string]bool)
 		}
@@ -113,7 +113,8 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	return result
 }
 
-func partyIdentity(party Party) string {
+// PartyIdentity identifies a contest entry independent of display name or handle casing.
+func PartyIdentity(party Party) string {
 	if party.TeamID != 0 {
 		return "team:" + strconv.Itoa(party.TeamID) + ":" + party.ParticipantType
 	}
@@ -142,7 +143,7 @@ func PartyName(party Party) string {
 func addMissingRows(standings *Standings, all map[int]Submission, handles HandleSet) {
 	existing := make(map[string]bool, len(standings.Rows))
 	for _, row := range standings.Rows {
-		existing[partyIdentity(row.Party)] = true
+		existing[PartyIdentity(row.Party)] = true
 	}
 	submissions := make([]Submission, 0, len(all))
 	for _, submission := range all {
@@ -163,7 +164,7 @@ func addMissingRows(standings *Standings, all map[int]Submission, handles Handle
 	missing := make(map[string]*RanklistRow)
 	solved := make(map[string]map[string]bool)
 	for _, submission := range submissions {
-		name := partyIdentity(submission.Author)
+		name := PartyIdentity(submission.Author)
 		if existing[name] {
 			continue
 		}

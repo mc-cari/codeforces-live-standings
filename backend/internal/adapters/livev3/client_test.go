@@ -198,3 +198,30 @@ func TestWatermarkWaitTimesOutWhenFeedIsIdle(t *testing.T) {
 		t.Fatalf("expected watermark deadline, got %v", err)
 	}
 }
+
+func TestNormalizeDeduplicatesHackSidesWithoutChangingAuthoritativeScore(t *testing.T) {
+	entities := make(map[string]map[string][]byte)
+	party := `{"members":[{"handle":"alice"}],"participantType":"CONTESTANT"}`
+	applyEvent(entities, feedEvent{
+		Type: "teams", ID: "alice", Data: json.RawMessage(`{"id":"alice"}`),
+		Live: extension{Fields: map[string]string{"codeforces.party": party}},
+	})
+	hack := `{"id":14,"creationTimeSeconds":100,"hacker":` + party +
+		`,"defender":{"members":[{"handle":"bob"}],"participantType":"CONTESTANT"},"problem":{"index":"A"},"verdict":"HACK_SUCCESSFUL"}`
+	for _, id := range []string{"hack-hacker", "hack-defender"} {
+		applyEvent(entities, feedEvent{Type: "submissions", ID: id, Data: json.RawMessage(`{}`),
+			Live: extension{Fields: map[string]string{"codeforces.hack": hack}}})
+	}
+	board := scoreboard{Live: extension{Fields: map[string]string{
+		"codeforces.standings": `{"contest":{"id":1,"type":"CF","phase":"CODING"},"problems":[]}`,
+	}}}
+	row := boardRow{Team: "alice"}
+	points := 123.0
+	row.Score.Points = &points
+	board.Rows = []boardRow{row}
+	view, err := normalize(1, entities, board)
+	if err != nil || len(view.Hacks) != 1 || view.Hacks[0].ID != 14 ||
+		view.Standings.Rows[0].Points != 123 || view.Standings.Rows[0].SuccessfulHackCount != 1 {
+		t.Fatalf("unexpected normalized hack view: %+v, %v", view, err)
+	}
+}

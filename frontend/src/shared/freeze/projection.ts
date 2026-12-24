@@ -17,7 +17,7 @@ export function parseFreeze(minutes: string | string[] | undefined, view: string
 
 export function projectVisible(standings: ReplayStandings, events: ReplaySubmission[], elapsed: number,
   cutoff?: number, revealed = new Set<string>(), authoritative = false, runningSolvedCount = false,
-  hacks: Hack[] = [], baseline?: ReplayStandings) {
+  hacks: Hack[] = [], baseline?: ReplayStandings, baselineActivity?: { events: ReplaySubmission[]; hacks: Hack[] }) {
   const available = events.filter((event) => event.relativeTimeSeconds >= 0
     && event.relativeTimeSeconds <= Math.min(elapsed, standings.contest.durationSeconds));
   const pending = new Map<string, number>();
@@ -37,8 +37,28 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
     pending.set(key, (pending.get(key) || 0) + 1);
     return false;
   });
-  const reconstructed = addMissingParticipantRows<ReplayStandings, ReplaySubmission>({ ...standings, rows: [] }, visible, getName);
-  const byName = new Map(reconstructed.rows.map((row) => [getName(row.party), row]));
+  const reconstruct = (input: ReplaySubmission[]) => {
+    const projected = addMissingParticipantRows<ReplayStandings, ReplaySubmission>({ ...standings, rows: [] }, input, getName);
+    if (standings.contest.type === 'CF') {
+      const official = new Map(standings.rows.map((row) => [getName(row.party), row]));
+      for (const row of projected.rows) {
+        const source = official.get(getName(row.party));
+        row.problemResults.forEach((cell, index) => {
+          const observed = source?.problemResults[index];
+          // A matching visible solve can use its official score, including scoring
+          // rules from older rounds. A hidden or different solve supplies no score.
+          if (observed && observed.points > 0 && cell.points > 0
+            && observed.bestSubmissionTimeSeconds === cell.bestSubmissionTimeSeconds
+            && observed.rejectedAttemptCount === cell.rejectedAttemptCount) {
+            row.points += observed.points - cell.points;
+            cell.points = observed.points;
+          }
+        });
+      }
+    }
+    return projected.rows;
+  };
+  const byName = new Map(reconstruct(visible).map((row) => [getName(row.party), row]));
   let rows = standings.rows.map((row) => authoritative ? { ...row } : byName.get(getName(row.party)) || {
     ...row, points: 0, penalty: 0, rank: 0, successfulHackCount: 0, unsuccessfulHackCount: 0,
     lastSubmissionTimeSeconds: 0,
@@ -47,17 +67,65 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
   });
   if (!authoritative) {
     if (baseline && cutoff !== undefined) {
+      const previous = baselineActivity
+        ? reconstruct(baselineActivity.events.filter((event) => event.relativeTimeSeconds >= 0 && event.relativeTimeSeconds < cutoff))
+        : [];
+      const previousByName = new Map(previous.map((row) => [getName(row.party), row]));
       rows = rows.map((row) => {
         const frozen = baseline.rows.find((source) => sameParty(source.party, row.party));
         if (!frozen) return row;
         const result = { ...frozen, problemResults: frozen.problemResults.map((cell) => ({ ...cell })) };
+        const prior = previousByName.get(getName(row.party));
         standings.problems.forEach((problem, index) => {
-          if (!revealed.has(cellKey(getName(row.party), problem.index))) return;
           const cell = row.problemResults[index];
-          result.points += cell.points - result.problemResults[index].points;
-          result.penalty += cell.penalty - result.problemResults[index].penalty;
-          result.problemResults[index] = cell;
+          const original = result.problemResults[index];
+          if (!cell || !original) return;
+          if (revealed.has(cellKey(getName(row.party), problem.index))) {
+            result.points += cell.points - original.points;
+            result.penalty += cell.penalty - original.penalty;
+            result.problemResults[index] = cell;
+          } else if (baselineActivity) {
+            const old = prior?.problemResults[index];
+            const points = cell.points - (old?.points ?? 0);
+            const penalty = cell.penalty - (old?.penalty ?? 0);
+            const attempts = cell.rejectedAttemptCount - (old?.rejectedAttemptCount ?? 0);
+            if (!points && !penalty && !attempts) return;
+            const updated = { ...original,
+              points: Math.max(0, original.points + points),
+              penalty: Math.max(0, original.penalty + penalty),
+              rejectedAttemptCount: Math.max(0, original.rejectedAttemptCount + attempts),
+              bestSubmissionTimeSeconds: points > 0 ? cell.bestSubmissionTimeSeconds : original.bestSubmissionTimeSeconds,
+            };
+            result.points += updated.points - original.points;
+            result.penalty += updated.penalty - original.penalty;
+            result.problemResults[index] = updated;
+          }
         });
+        if (baselineActivity) {
+          const priorHacks = new Map(baselineActivity.hacks.filter((hack) => (
+            sameParty(hack.hacker, row.party) && hack.creationTimeSeconds - standings.contest.startTimeSeconds < cutoff
+          )).map((hack) => [hack.id, hack.verdict]));
+          let unknownWins = Math.max(0, (frozen.successfulHackCount || 0)
+            - [...priorHacks.values()].filter((verdict) => verdict === 'HACK_SUCCESSFUL').length);
+          let unknownLosses = Math.max(0, (frozen.unsuccessfulHackCount || 0)
+            - [...priorHacks.values()].filter((verdict) => verdict === 'HACK_UNSUCCESSFUL').length);
+          for (const hack of visibleHacks) {
+            if (hack.creationTimeSeconds - standings.contest.startTimeSeconds >= cutoff || !sameParty(hack.hacker, row.party)) continue;
+            let old = priorHacks.get(hack.id);
+            if (old === undefined && hack.verdict === 'HACK_SUCCESSFUL' && unknownWins > 0) {
+              unknownWins--;
+              old = hack.verdict;
+            } else if (old === undefined && hack.verdict === 'HACK_UNSUCCESSFUL' && unknownLosses > 0) {
+              unknownLosses--;
+              old = hack.verdict;
+            }
+            result.points += hackPoints(standings.contest.type, hack.verdict) - hackPoints(standings.contest.type, old || '');
+            result.successfulHackCount = (result.successfulHackCount || 0)
+              + Number(hack.verdict === 'HACK_SUCCESSFUL') - Number(old === 'HACK_SUCCESSFUL');
+            result.unsuccessfulHackCount = (result.unsuccessfulHackCount || 0)
+              + Number(hack.verdict === 'HACK_UNSUCCESSFUL') - Number(old === 'HACK_UNSUCCESSFUL');
+          }
+        }
         return result;
       });
     }
@@ -71,14 +139,17 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
       if (hack.verdict === 'HACK_UNSUCCESSFUL') row.unsuccessfulHackCount = (row.unsuccessfulHackCount || 0) + 1;
     }
   }
-  rows.sort((a, b) => b.points - a.points || a.penalty - b.penalty
+  if (!authoritative) rows.sort((a, b) => b.points - a.points || a.penalty - b.penalty
     || getName(a.party).localeCompare(getName(b.party)));
   const localStandings = new Map<string, number>();
   rows.forEach((row, index) => {
     const previous = rows[index - 1];
-    row.rank = previous && row.points === previous.points && row.penalty === previous.penalty
-      ? previous.rank : index + 1;
-    localStandings.set(getName(row.party), row.rank);
+    if (!authoritative) {
+      row.rank = previous && row.points === previous.points && row.penalty === previous.penalty
+        ? previous.rank : index + 1;
+    }
+    const party = row.party as typeof row.party & { rank?: number };
+    localStandings.set(getName(row.party), authoritative && party.rank ? party.rank : row.rank || index + 1);
   });
   const solved = new Map(rows.map((row) => [getName(row.party), row.problemResults.filter((r) => r.points > 0).length]));
   const solvedAtEvent = new Map<string, Set<string>>();

@@ -29,7 +29,7 @@ export function collectSystemJudging(
   return entries;
 }
 
-type JudgingEntry = Pick<Submission, 'id' | 'author' | 'problem'>;
+type JudgingEntry = Pick<Submission, 'id' | 'contestId' | 'author' | 'problem'>;
 export type JudgingRow = JudgingEntry & (
   { status: 'judging' | 'hidden' }
   | { status: 'progress'; verdict: string; passedTestCount: number }
@@ -39,12 +39,13 @@ export function presentSystemJudging(
   entries: readonly Submission[], cutoff: number | undefined, revealed: ReadonlySet<string>,
 ): JudgingRow[] {
   return entries.map((submission) => {
-    const { id, author, problem, verdict, passedTestCount } = submission;
+    const { id, contestId, author, problem, verdict, passedTestCount } = submission;
+    const entry = { id, contestId, author, problem };
     if (cutoff !== undefined && submission.relativeTimeSeconds >= cutoff
       && !revealed.has(cellKey(getName(author), problem.index))) {
-      return { id, author, problem, status: isPendingJudgment(submission) ? 'judging' : 'hidden' };
+      return { ...entry, status: isPendingJudgment(submission) ? 'judging' : 'hidden' };
     }
-    if (!verdict || verdict === 'SUBMITTED') return { id, author, problem, status: 'judging' };
-    return { id, author, problem, status: 'progress', verdict, passedTestCount };
+    if (!verdict || verdict === 'SUBMITTED') return { ...entry, status: 'judging' };
+    return { ...entry, status: 'progress', verdict, passedTestCount };
   });
 }

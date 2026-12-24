@@ -1,14 +1,23 @@
 import React from 'react';
 import type { Submission } from '@/src/shared/domain/contest';
+import type { JudgingRow } from '@/src/contexts/live-standings/domain/systemJudging';
 import Veredict from './Veredict';
 import Position from './Position';
 import UserHandle from './UserHandle';
 
 export default function LiveSubmission({
-  submission, isNew, userCount, userRank, isGym, compact = false, pulseTesting = true,
+  submission, isNew, userCount, userRank, isGym, compact = false, displayedPlacement,
 }
-: { submission: Submission, isNew : boolean, userCount : number,
-  userRank : Map<string, string>, isGym: boolean, compact?: boolean; pulseTesting?: boolean }) {
+: { submission: Submission | JudgingRow, isNew : boolean, userCount : number,
+  userRank : Map<string, string>, isGym: boolean, compact?: boolean;
+  displayedPlacement?: Pick<Submission, 'author' | 'numberOfProblems'> }) {
+  const isSystemJudging = 'status' in submission;
+  const placement = isSystemJudging ? displayedPlacement : submission;
+  const maskedStatus = isSystemJudging && submission.status !== 'progress'
+    ? (submission.status === 'hidden' ? 'Result hidden' : 'Judging') : undefined;
+  const verdict = 'verdict' in submission
+    ? <Veredict veredict={submission.verdict} test={submission.passedTestCount} />
+    : <span className="flex h-full items-center justify-center px-1 text-xs text-[#91a3ba]">{maskedStatus}</span>;
   const submissionUrl = `https://codeforces.com/${isGym ? 'gym' : 'contest'}/${submission.contestId}`
     + `/submission/${submission.id}`;
   const problemUrl = `https://codeforces.com/${isGym ? 'gym' : 'contest'}/${submission.contestId}`
@@ -19,7 +28,7 @@ export default function LiveSubmission({
       className={`${compact
         ? 'relative grid min-w-0 h-full items-center grid-cols-[2rem_minmax(0,1fr)_3rem_3rem] border-b border-gray-800/30 px-2'
         : 'relative flex min-w-0 h-full flex-row border-b border-gray-800/30'} hover:bg-gray-800/30 transition-all ${
-        isNew || (pulseTesting && submission.verdict === 'TESTING') ? 'motion-safe:animate-pulse bg-blue-900/20' : ''
+        isNew || (!isSystemJudging && submission.verdict === 'TESTING') ? 'motion-safe:animate-pulse bg-blue-900/20' : ''
       } ${compact && isNew ? 'broadcast-submission-enter' : ''}`}
     >
       <a
@@ -56,23 +65,23 @@ export default function LiveSubmission({
             </a>
           </div>
           <div className="flex items-center justify-center overflow-hidden text-sm font-semibold">
-            <Veredict veredict={submission.verdict} test={submission.passedTestCount} />
+            {verdict}
           </div>
         </>
       ) : (
         <>
           <div className="w-1/12 text-xl">
-            <Position
-              position={submission.author.rank}
+            {placement && <Position
+              position={placement.author.rank}
               userCount={userCount}
-            />
+            />}
           </div>
 
           <div className="relative z-10 min-w-0 grow flex items-center p-2 text-lg">
             <UserHandle author={submission.author} userRank={userRank} />
           </div>
           <div className="w-1/12 flex items-center justify-center text-lg font-semibold">
-            {submission.numberOfProblems}
+            {placement?.numberOfProblems}
           </div>
           <div className="w-1/12 flex items-center justify-center text-xl font-bold">
             <a
@@ -85,8 +94,8 @@ export default function LiveSubmission({
               {submission.problem.index}
             </a>
           </div>
-          <div className="w-1/12 text-xl">
-            <Veredict veredict={submission.verdict} test={submission.passedTestCount} />
+          <div className={maskedStatus ? 'min-w-16 text-center' : 'w-1/12 text-xl'}>
+            {verdict}
           </div>
         </>
       )}

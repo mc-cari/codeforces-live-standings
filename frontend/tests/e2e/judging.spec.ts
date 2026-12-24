@@ -56,7 +56,6 @@ test('live FINISHED contest continues polling pending verdicts and enables revea
 });
 
 test('system judging exposes activity while masking post-cutoff progress and verdicts', async ({ page }, info) => {
-  await page.clock.install();
   const durationSeconds = 7200;
   const contest = {
     ...fixture.standings.contest, phase: 'SYSTEM_TEST', durationSeconds,
@@ -72,34 +71,38 @@ test('system judging exposes activity while masking post-cutoff progress and ver
   });
   const visible = createSubmission(100, 3500, problems[0], 17);
   const hidden = createSubmission(101, 3600, problems[1], 19);
+  const pretested = { ...createSubmission(102, 3550, problems[0], 3), testset: 'PRETESTS' };
   let settled = false;
   await page.route('**/api/codeforces?**', (route) => {
     const method = new URL(route.request().url()).searchParams.get('method');
     const results: Record<string, unknown> = {
       'contest.info': contest,
       'contest.standings': { contest, problems, rows: [{ ...standing, problemResults: standing.problemResults.slice(0, 2) }] },
-      'contest.status': [settled ? { ...hidden, verdict: 'WRONG_ANSWER', passedTestCount: 37 } : hidden, visible],
+      'contest.status': [settled ? { ...hidden, verdict: 'WRONG_ANSWER', passedTestCount: 37 } : hidden, pretested, visible],
       'contest.hacks': [],
     };
     return route.fulfill({ json: { status: 'OK', result: results[method || ''] || [] } });
   });
   await page.goto(`/contests/${contest.id}/standings?contestType=normal&handles=${handle}&freezeMinutes=60`);
   if (info.project.name.includes('mobile')) await page.getByRole('tab', { name: 'Submissions' }).click();
-  const lane = page.getByRole('region', { name: 'System judging' });
-  const rows = lane.getByRole('listitem');
-  await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0)).toContainText('T17');
-  await expect(rows.nth(1)).toContainText(handle);
-  await expect(rows.nth(1)).toContainText(problems[1].index);
-  await expect(rows.nth(1)).toContainText('Judging');
-  await expect(rows.nth(1)).not.toContainText('T19');
+  const queue = page.getByRole('region', { name: 'Live submissions' });
+  const rows = queue.locator('[data-feed-key^="submission:"]');
+  await expect(rows).toHaveCount(3);
+  const newestRow = rows.first();
+  await expect(newestRow).toHaveAttribute('data-feed-key', 'submission:101');
+  await expect(rows.nth(1)).toContainText('T17');
+  await expect(rows.nth(2)).toHaveAttribute('data-feed-key', 'submission:102');
+  await expect(newestRow).toContainText(handle);
+  await expect(newestRow).toContainText(problems[1].index);
+  await expect(newestRow).toContainText('Judging');
+  await expect(newestRow).not.toContainText('T19');
 
   settled = true;
-  await page.clock.fastForward(31_000);
-  await expect(rows.nth(1)).toContainText('Result hidden');
-  await expect(rows.nth(1)).not.toContainText('WA');
-  await expect(rows.nth(1)).not.toContainText('37');
+  await expect(newestRow).toContainText('Result hidden', { timeout: 15_000 });
+  await expect(newestRow).not.toContainText('WA');
+  await expect(newestRow).not.toContainText('37');
   await page.getByRole('button', { name: 'Reveal anyway', exact: true }).click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(rows.nth(1)).toContainText('WA');
+  await expect(newestRow).toContainText('WA');
+  await expect(rows).toHaveCount(3);
 });

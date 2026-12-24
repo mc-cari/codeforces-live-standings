@@ -26,6 +26,7 @@ type LiveStandingsWorkspaceProps = {
   userRank: Map<string, string>;
   isPaused: boolean;
   isContestFinished: boolean;
+  officialPhase?: Contest['phase'];
   isUpdateStale: boolean;
 };
 
@@ -46,6 +47,7 @@ export default function LiveStandingsWorkspace({
   userRank,
   isPaused,
   isContestFinished,
+  officialPhase,
   isUpdateStale,
 }: LiveStandingsWorkspaceProps) {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('standings');
@@ -57,7 +59,7 @@ export default function LiveStandingsWorkspace({
   const source = globalStandings;
   const elapsed = source ? (isContestFinished ? source.contest.durationSeconds
     : Math.min(source.contest.durationSeconds, Math.max(source.contest.relativeTimeSeconds, now - source.contest.startTimeSeconds))) : 0;
-  const phase = (contest ?? source?.contest)?.phase;
+  const phase = officialPhase ?? source?.contest.phase ?? contest?.phase;
   const ended = ['PENDING_SYSTEM_TEST', 'SYSTEM_TEST', 'FINISHED'].includes(phase ?? '');
   const waitingForJudging = ended && (!isContestFinished || isUpdateStale
     || hasPendingContestJudging(submissions, source?.contest.durationSeconds || 0));

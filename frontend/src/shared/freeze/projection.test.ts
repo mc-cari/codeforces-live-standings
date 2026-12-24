@@ -115,3 +115,31 @@ test('pre-cutoff verdicts that settle after capture update the frozen cell', () 
   assert.equal(row.points, 1);
   assert.equal(snapshot.pending.get(cellKey('alpha', 'B')), 1);
 });
+
+test('a solve already on the official baseline is counted once when its delayed verdict arrives', () => {
+  const baseline = board();
+  baseline.rows[0].points = 1;
+  baseline.rows[0].penalty = 2;
+  baseline.rows[0].problemResults[0] = {
+    points: 1, penalty: 2, rejectedAttemptCount: 0, bestSubmissionTimeSeconds: 120, type: 'FINAL',
+  };
+  const pending = event(1, 'alpha', 120, 'TESTING');
+  const view = projectVisible(baseline, [event(1, 'alpha', 120)], 7200, 3600, undefined, false, false, [],
+    baseline, { events: [pending], hacks: [] });
+  const row = view.standings.rows.find(({ party: { members } }) => members[0].handle === 'alpha')!;
+  assert.equal(row.points, 1);
+  assert.equal(row.penalty, 2);
+});
+
+test('freeze reconstruction learns the official ICPC penalty before dropping rows', () => {
+  const standings = board();
+  standings.rows = [{
+    ...standings.rows[0], points: 1, penalty: 25,
+    problemResults: [
+      { points: 1, penalty: 25, rejectedAttemptCount: 1, bestSubmissionTimeSeconds: 300, type: 'FINAL' },
+      { points: 0, penalty: 0, rejectedAttemptCount: 0, bestSubmissionTimeSeconds: 0, type: 'FINAL' },
+    ],
+  }];
+  const view = projectVisible(standings, [event(1, 'alpha', 120, 'WRONG_ANSWER'), event(2, 'alpha', 300)], 7200, 3600);
+  assert.equal(view.standings.rows[0].penalty, 25);
+});

@@ -12,6 +12,8 @@ import (
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 )
 
+const finalHackRetryWindow = 10 * time.Minute
+
 type Event struct {
 	Kind     string
 	Revision int64
@@ -20,6 +22,7 @@ type Event struct {
 
 type Snapshot struct {
 	Hacks           []domain.Hack       `json:"hacks"`
+	HacksReplace    bool                `json:"hacksReplace,omitempty"`
 	HacksIncomplete bool                `json:"hacksIncomplete"`
 	Revision        int64               `json:"revision"`
 	Contest         domain.Contest      `json:"contest"`
@@ -126,7 +129,7 @@ func (session *Session) snapshotLocked(subscription *Subscription) Event {
 	if session.repository != nil {
 		subscription.projected = indexSubmissions(submissions)
 	}
-	return Event{Kind: "snapshot", Revision: session.revision, Payload: Snapshot{Hacks: session.selectedHacksLocked(subscription), HacksIncomplete: session.hacksIncompleteLocked(), Revision: session.revision, Contest: session.contest, Standings: standings, Submissions: submissions, Health: Health{State: session.healthStateLocked()}}}
+	return Event{Kind: "snapshot", Revision: session.revision, Payload: Snapshot{HacksReplace: session.repository == nil, Hacks: session.selectedHacksLocked(subscription), HacksIncomplete: session.hacksIncompleteLocked(), Revision: session.revision, Contest: session.contest, Standings: standings, Submissions: submissions, Health: Health{State: session.healthStateLocked()}}}
 }
 
 func (session *Session) healthStateLocked() string {
@@ -227,6 +230,13 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	}
 	standings, standingsErr := gateway.FetchStandings(ctx, contestID)
 	if standingsErr == nil {
+		if strings.EqualFold(standings.Contest.Phase, "FINISHED") {
+			if session.finishObserved.IsZero() {
+				session.finishObserved = time.Now()
+			}
+		} else {
+			session.finishObserved = time.Time{}
+		}
 		if statusFetched {
 			session.anomalyReporter.ObserveSubmissions(standings, status)
 		}
@@ -254,14 +264,10 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 		session.finishedPolls = 0
 	}
 	now := time.Now()
-	if finished && session.finishObserved.IsZero() {
-		session.finishObserved = now
-	} else if !finished {
-		session.finishObserved = time.Time{}
-	}
+
 	session.mu.RLock()
 	readyToFinish := finished && session.finishedPolls >= 2 && !session.pendingJudgingLocked() &&
-		(!session.hacksIncompleteLocked() || now.Sub(session.finishObserved) >= 10*time.Minute)
+		(!session.hacksIncompleteLocked() || now.Sub(session.finishObserved) >= finalHackRetryWindow)
 	session.mu.RUnlock()
 	revision, err := session.repository.BumpRevision(contestID, standings.Contest.Phase, readyToFinish, now)
 	if err != nil {

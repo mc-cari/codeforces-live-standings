@@ -6,7 +6,11 @@ import { nextPending, parseFreeze, projectVisible } from './projection';
 
 export function useFreeze(standings: ReplayStandings | undefined, events: ReplaySubmission[], elapsed: number,
   finished: boolean, mode: 'live' | 'replay' = 'live', resetKey = '', judging = false, hacks: Hack[] = [], incomplete = false,
-  readiness: { waitingForJudging?: boolean; canOverride?: boolean } = {}) {
+  readiness: {
+    waitingForJudging?: boolean;
+    canOverride?: boolean;
+    unfreezeQuery?: { startTime: string; playbackSpeed: string; autoplay: string };
+  } = {}) {
   const router = useRouter();
   const config = parseFreeze(router.query.freezeMinutes, router.query.freezeView, standings?.contest.durationSeconds || 0);
   const identity = `${standings?.contest.id}/${config.cutoff}/${resetKey}`;
@@ -60,6 +64,6 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     revealAnyway: () => setProgress({ ...current, forced: true, started: true, announcement: 'Revealing available results.' }),
     start: () => { if (ready) setProgress({ ...current, started: true }); },
     toggleAuto: () => setProgress({ ...current, auto: !current.auto }),
-    unfreeze: () => router.replace({ pathname: router.pathname, query: { ...router.query, freezeView: 'unfrozen' } }, undefined, { shallow: true }),
+    unfreeze: () => router.replace({ pathname: router.pathname, query: { ...router.query, ...readiness.unfreezeQuery, freezeView: 'unfrozen' } }, undefined, { shallow: true }),
   };
 }

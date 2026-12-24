@@ -53,6 +53,7 @@ export default function LiveStandingsPage() {
       contestType={resolvedContestType ?? ''}
       globalStandings={feed.globalStandings}
       isContestFinished={feed.isContestFinished}
+      officialPhase={feed.officialPhase}
       isPaused={feed.isPaused}
       isUpdateStale={feed.isUpdateStale}
       localStandings={feed.localStandings}

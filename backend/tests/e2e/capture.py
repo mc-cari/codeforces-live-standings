@@ -17,7 +17,12 @@ def fetch(method, cid, handle=None):
     suffix = "-" + urllib.parse.quote(handle, safe="") if handle is not None else ""
     cached = CACHE_DIR / f"{cid}-{method}{suffix}.json" if CACHE_DIR else None
     if cached and cached.exists():
-        return json.loads(cached.read_text())
+        try:
+            result = json.loads(cached.read_text())
+            if isinstance(result, dict) and result.get("status") == "OK":
+                return result
+        except (ValueError, OSError):
+            pass
     print(f"Fetching {url}", flush=True)
     with urllib.request.urlopen(url, timeout=120) as response:
         result = json.load(response)

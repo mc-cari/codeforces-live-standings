@@ -3,6 +3,7 @@ package domain
 import (
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -42,7 +43,7 @@ func Project(contest Contest, source *Standings, all map[int]Submission, handles
 	}
 	positions := friendPositions(standings)
 	for i := range standings.Rows {
-		standings.Rows[i].Party.Rank = positions[PartyName(standings.Rows[i].Party)]
+		standings.Rows[i].Party.Rank = positions[partyIdentity(standings.Rows[i].Party)]
 	}
 	return standings, decorateSubmissions(all, handles, standings)
 }
@@ -63,7 +64,7 @@ func friendPositions(standings Standings) map[string]int {
 		if tied {
 			position = previousPosition
 		}
-		positions[PartyName(row.Party)] = position
+		positions[partyIdentity(row.Party)] = position
 		previousPoints, previousPenalty, previousPosition = row.Points, row.Penalty, position
 		previousRank = row.Rank
 	}
@@ -77,7 +78,7 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	for _, submission := range all {
 		if handles.Selects(submission.Author) {
 			copy := submission
-			copy.Author.Rank = positions[PartyName(copy.Author)]
+			copy.Author.Rank = positions[partyIdentity(copy.Author)]
 			result = append(result, copy)
 		}
 	}
@@ -89,7 +90,7 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	})
 	solved := make(map[string]map[string]bool)
 	for index := range result {
-		name := PartyName(result[index].Author)
+		name := partyIdentity(result[index].Author)
 		if solved[name] == nil {
 			solved[name] = make(map[string]bool)
 		}
@@ -110,6 +111,21 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	return result
 }
 
+func partyIdentity(party Party) string {
+	if party.TeamID != 0 {
+		return "team:" + strconv.Itoa(party.TeamID) + ":" + party.ParticipantType
+	}
+	members := make([]string, 0, len(party.Members))
+	for _, member := range party.Members {
+		members = append(members, strings.ToLower(member.Handle))
+	}
+	sort.Strings(members)
+	if len(members) == 0 {
+		members = append(members, strings.ToLower(party.TeamName))
+	}
+	return "party:" + party.ParticipantType + ":" + strings.Join(members, ";")
+}
+
 func PartyName(party Party) string {
 	name := party.TeamName
 	if name == "" && len(party.Members) > 0 {
@@ -124,7 +140,7 @@ func PartyName(party Party) string {
 func addMissingRows(standings *Standings, all map[int]Submission, handles HandleSet) {
 	existing := make(map[string]bool, len(standings.Rows))
 	for _, row := range standings.Rows {
-		existing[PartyName(row.Party)] = true
+		existing[partyIdentity(row.Party)] = true
 	}
 	submissions := make([]Submission, 0, len(all))
 	for _, submission := range all {
@@ -145,7 +161,7 @@ func addMissingRows(standings *Standings, all map[int]Submission, handles Handle
 	missing := make(map[string]*RanklistRow)
 	solved := make(map[string]map[string]bool)
 	for _, submission := range submissions {
-		name := PartyName(submission.Author)
+		name := partyIdentity(submission.Author)
 		if existing[name] {
 			continue
 		}

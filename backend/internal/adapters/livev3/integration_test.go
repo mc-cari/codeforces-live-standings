@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mc-cari/codeforces-live-standings/backend/internal/adapters/sqlite"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/application"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/transport/httpapi"
@@ -74,20 +73,11 @@ func TestGoAPIWithLiveV3Engine(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "OK", "result": result})
 	}))
 	defer upstream.Close()
-	repository, err := sqlite.Open(t.TempDir() + "/live.sqlite")
+	source, err := New(Config{Binary: binary, APIBaseURL: upstream.URL + "/"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer repository.Close()
-	store, err := repository.Scope("livev3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := New(Config{Binary: binary, APIBaseURL: upstream.URL + "/", Store: store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager := application.NewManager(store, source, application.Config{MaxActiveContests: 3, RetentionPeriod: time.Hour})
+	manager := application.NewStreamingManager(source, application.Config{MaxActiveContests: 3, RetentionPeriod: time.Hour})
 	defer manager.Stop()
 	var provider application.LiveStandingsProvider = manager
 	api := httptest.NewServer(httpapi.NewServer(provider, httpapi.Config{MaxStreams: 2}))
@@ -220,7 +210,7 @@ func TestGoAPIWithLiveV3Engine(t *testing.T) {
 	}
 	source.StopContest(1)
 	// Session owns restart, keeps the previous published state stale, and merges
-	// the fresh worker replay with retained entities from SQLite.
+	// the fresh worker replay with entities retained by the Go session.
 	staleSeen := false
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
@@ -231,27 +221,6 @@ func TestGoAPIWithLiveV3Engine(t *testing.T) {
 		if kind == "snapshot" && bytes.Contains(payload, []byte(`"id":101`)) && bytes.Contains(payload, []byte(`"id":103`)) && bytes.Contains(payload, []byte(`"state":"live"`)) {
 			if !staleSeen {
 				t.Fatal("worker restart did not mark retained view stale")
-			}
-			stream.Body.Close()
-			manager.Stop()
-			restoredSource, err := New(Config{Binary: binary, APIBaseURL: upstream.URL + "/", Store: store})
-			if err != nil {
-				t.Fatal(err)
-			}
-			restored := application.NewManager(store, restoredSource, application.Config{MaxActiveContests: 3, RetentionPeriod: time.Hour})
-			defer restored.Stop()
-			if err := restored.Restore(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			feed, err := restored.SubscribeContest(t.Context(), 1, []string{"alice"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer feed.Close()
-			first := <-feed.Events
-			saved := first.Payload.(application.Snapshot)
-			if saved.Health.State != "stale" || len(saved.Submissions) != 3 {
-				t.Fatalf("application restart lost retained view: %#v", saved)
 			}
 			return
 		}

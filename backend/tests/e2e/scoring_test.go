@@ -198,21 +198,22 @@ func TestSnapshotScoringAgreement(t *testing.T) {
 						t.Fatal(err)
 					}
 					defer repository.Close()
-					store, err := repository.Scope(engine)
-					if err != nil {
-						t.Fatal(err)
-					}
-					var gateway application.ContestGateway
+					var newManager func(application.Config) *application.Manager
 					if engine == "codeforces" {
-						gateway = codeforces.NewClient(upstream.URL+"/", &http.Client{Timeout: 5 * time.Second}, 0)
+						gateway := codeforces.NewClient(upstream.URL+"/", &http.Client{Timeout: 5 * time.Second}, 0)
+						newManager = func(config application.Config) *application.Manager {
+							return application.NewManager(repository, gateway, config)
+						}
 					} else {
-						source, err := livev3.New(livev3.Config{Binary: binary, APIBaseURL: upstream.URL + "/", Store: store})
+						source, err := livev3.New(livev3.Config{Binary: binary, APIBaseURL: upstream.URL + "/"})
 						if err != nil {
 							t.Fatal(err)
 						}
-						gateway = source
+						newManager = func(config application.Config) *application.Manager {
+							return application.NewStreamingManager(source, config)
+						}
 					}
-					manager := application.NewManager(store, gateway, application.Config{MaxActiveContests: 3, PollInterval: 50 * time.Millisecond, RetentionPeriod: time.Hour})
+					manager := newManager(application.Config{MaxActiveContests: 3, PollInterval: 50 * time.Millisecond, RetentionPeriod: time.Hour})
 					api := httptest.NewServer(httpapi.NewServer(manager, httpapi.Config{MaxStreams: 2}))
 					defer api.Close()
 					defer manager.Stop()

@@ -15,12 +15,13 @@ import (
 )
 
 type contestRecord struct {
-	ID          int    `gorm:"primaryKey;column:id"`
-	Phase       string `gorm:"not null"`
-	ContestJSON []byte `gorm:"column:contest_json;not null"`
-	ActivatedAt int64  `gorm:"not null"`
-	FinishedAt  *int64
-	Revision    int64 `gorm:"not null;default:0"`
+	ID                 int    `gorm:"primaryKey;column:id"`
+	Phase              string `gorm:"not null"`
+	ContestJSON        []byte `gorm:"column:contest_json;not null"`
+	ActivatedAt        int64  `gorm:"not null"`
+	FinishedAt         *int64
+	ICPCPenaltyMinutes *int
+	Revision           int64 `gorm:"not null;default:0"`
 }
 
 func (contestRecord) TableName() string { return "contests" }
@@ -109,6 +110,24 @@ func (repository *Repository) LoadActive() ([]application.StoredContest, error) 
 		result = append(result, application.StoredContest{Contest: contest, Revision: record.Revision})
 	}
 	return result, nil
+}
+
+func (repository *Repository) LoadPenaltyRule(id int) (*domain.PenaltyRule, error) {
+	var record contestRecord
+	if err := repository.database.Select("icpc_penalty_minutes").First(&record, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if record.ICPCPenaltyMinutes == nil {
+		return nil, nil
+	}
+	return &domain.PenaltyRule{Minutes: *record.ICPCPenaltyMinutes, Source: "observed"}, nil
+}
+
+func (repository *Repository) SavePenaltyRule(id int, rule domain.PenaltyRule) error {
+	return repository.database.Model(&contestRecord{}).Where("id = ?", id).Update("icpc_penalty_minutes", rule.Minutes).Error
 }
 
 func (repository *Repository) LoadSubmissions(contestID int) (map[int]domain.Submission, error) {

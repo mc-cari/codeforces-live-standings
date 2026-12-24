@@ -3,11 +3,10 @@ package application
 import (
 	"context"
 	"errors"
-	"fmt"
-	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 )
 
 type Config struct {
@@ -19,7 +18,7 @@ type Config struct {
 
 type Manager struct {
 	repository Repository
-	gateway    ContestGateway
+	source     sessionSource
 	config     Config
 	mu         sync.Mutex
 	sessions   map[int]*Session
@@ -31,12 +30,23 @@ type Manager struct {
 	stopping   bool
 }
 
-func NewManager(repository Repository, gateway ContestGateway, config Config) *Manager {
+func NewManager(repository Repository, gateway PollingGateway, config Config) *Manager {
+	return newManager(repository, pollingSource{gateway: gateway, interval: config.PollInterval}, config)
+}
+
+func NewStreamingManager(gateway StreamingGateway, config Config) *Manager {
+	return newManager(nil, streamingSource{gateway}, config)
+}
+
+func newManager(repository Repository, source sessionSource, config Config) *Manager {
 	life, cancel := context.WithCancel(context.Background())
-	return &Manager{life: life, cancel: cancel, pending: make(map[int]chan struct{}), repository: repository, gateway: gateway, config: config, sessions: make(map[int]*Session)}
+	return &Manager{life: life, cancel: cancel, pending: make(map[int]chan struct{}), repository: repository, source: source, config: config, sessions: make(map[int]*Session)}
 }
 
 func (manager *Manager) Restore(ctx context.Context) error {
+	if manager.repository == nil {
+		return nil
+	}
 	if manager.config.RetentionPeriod > 0 {
 		if err := manager.repository.CleanupExpired(time.Now().Add(-manager.config.RetentionPeriod)); err != nil {
 			return err
@@ -51,31 +61,9 @@ func (manager *Manager) Restore(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		session := newSession(manager.repository, manager.gateway, manager.config.PollInterval, record.Contest, nil, record.Revision, stored, manager.config.SubmissionHistoryObserver)
-		if store, ok := manager.repository.(ViewRepository); ok {
-			view, err := store.LoadView(record.Contest.ID)
-			if err != nil {
-				return err
-			}
-			if view != nil {
-				session.standings = &view.Standings
-				session.submissions = view.Submissions
-				session.stale = !view.Finished
-				session.finished = view.Finished
-				if view.Finished {
-					session.finishedAt = time.Now()
-					if record.FinishedAt != nil {
-						session.finishedAt = *record.FinishedAt
-					}
-				}
-			}
-		}
+		session := newSession(manager.repository, manager.source, record.Contest, nil, record.Revision, stored, manager.config.SubmissionHistoryObserver)
 		manager.sessions[record.Contest.ID] = session
-		if session.finished {
-			close(session.stopped)
-		} else {
-			go session.Run(ctx)
-		}
+		go session.Run(ctx)
 	}
 	return nil
 }
@@ -128,83 +116,48 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 	ctx, cancel := context.WithCancel(ctx)
 	stopCancel := context.AfterFunc(manager.life, cancel)
 	defer func() { stopCancel(); cancel() }()
-	var standings domain.Standings
-	var initial *ContestUpdate
-	var err error
-	if source, ok := manager.gateway.(ContestSource); ok {
-		value, sourceErr := source.InitialUpdate(ctx, id)
-		err = sourceErr
-		initial = &value
-		standings = value.Standings
-	} else {
-		standings, err = manager.gateway.FetchStandings(ctx, id)
-	}
 	activated := false
 	defer func() {
 		if !activated {
-			if source, ok := manager.gateway.(StreamingGateway); ok {
-				source.StopContest(id)
-			}
+			manager.source.stopContest(id)
 		}
 	}()
+	initial, err := manager.source.InitialUpdate(ctx, id)
 	if err != nil {
 		return nil, false, err
 	}
-	finished := strings.EqualFold(standings.Contest.Phase, "FINISHED")
-	_, authoritative := manager.gateway.(StreamingGateway)
-	if !authoritative && standings.Contest.Phase != "BEFORE" && standings.Contest.Phase != "CODING" && !finished {
-		return nil, false, fmt.Errorf("contest is %s", standings.Contest.Phase)
-	}
-	activatedAt := time.Now()
-	if err := manager.repository.SaveContest(standings.Contest, activatedAt); err != nil {
-		return nil, false, err
-	}
-	stored, err := manager.repository.LoadSubmissions(id)
-	if err != nil {
-		return nil, false, err
-	}
-	revision := int64(0)
-	var previousStandings *domain.Standings
-	if store, ok := manager.repository.(ViewRepository); ok {
-		saved, loadErr := store.LoadView(id)
-		if loadErr != nil {
-			return nil, false, loadErr
+	standings := initial.Standings
+	stored := initial.Submissions
+	if manager.repository != nil {
+		if err := manager.repository.SaveContest(standings.Contest, time.Now()); err != nil {
+			return nil, false, err
 		}
-		if saved != nil {
-			previousStandings = &saved.Standings
-			for key, value := range saved.Submissions {
+		if err := resolveAndSavePenalty(manager.repository, &standings, nil); err != nil {
+			return nil, false, err
+		}
+		stored, err = manager.repository.LoadSubmissions(id)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(initial.Submissions) > 0 {
+			values := make([]domain.Submission, 0, len(initial.Submissions))
+			for key, value := range initial.Submissions {
 				stored[key] = value
-			}
-		}
-	}
-	standings.ResolveICPCPenalty(previousStandings)
-	if initial != nil {
-		initial.Standings = standings
-		for key, value := range initial.Submissions {
-			stored[key] = value
-		}
-		initial.Submissions = stored
-		if _, ok := manager.repository.(ViewRepository); !ok {
-			values := make([]domain.Submission, 0, len(stored))
-			for _, item := range stored {
-				values = append(values, item)
+				values = append(values, value)
 			}
 			if _, err := manager.repository.SaveSubmissions(id, values); err != nil {
 				return nil, false, err
 			}
 		}
-		if store, ok := manager.repository.(ViewRepository); ok {
-			if err := store.SaveView(id, *initial, revision); err != nil {
-				return nil, false, err
-			}
-		}
 	}
-	session := newSession(manager.repository, manager.gateway, manager.config.PollInterval, standings.Contest, &standings, revision, stored, manager.config.SubmissionHistoryObserver)
-	if initial != nil && authoritative {
-		session.finished = initial.Finished
-		if session.finished {
-			session.finishedAt = time.Now()
-		}
+	session := newSession(manager.repository, manager.source, standings.Contest, &standings, 0, stored, manager.config.SubmissionHistoryObserver)
+	if !initial.Finished {
+		session.entities = initial.Entities
+	}
+	session.stale = initial.Stale
+	session.finished = initial.Finished
+	if session.finished {
+		session.finishedAt = time.Now()
 	}
 	manager.mu.Lock()
 	if existing := manager.sessions[id]; existing != nil {
@@ -215,7 +168,12 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 	manager.sessions[id] = session
 	manager.mu.Unlock()
 	activated = true
-	go session.Run(context.Background())
+	if session.finished {
+		manager.source.stopContest(id)
+		close(session.stopped)
+	} else {
+		go session.Run(manager.life)
+	}
 	return session, true, nil
 }
 
@@ -235,7 +193,8 @@ func (manager *Manager) Cleanup(now time.Time) {
 		}
 	}
 	manager.mu.Unlock()
-	if err := manager.repository.CleanupExpired(now.Add(-manager.config.RetentionPeriod)); err != nil { /* retried by next cycle */
+	if manager.repository != nil {
+		_ = manager.repository.CleanupExpired(now.Add(-manager.config.RetentionPeriod)) // Retried on the next cleanup.
 	}
 }
 

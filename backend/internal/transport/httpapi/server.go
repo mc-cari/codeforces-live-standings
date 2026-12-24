@@ -211,6 +211,10 @@ func decodeHandles(encoded string, max int) ([]string, error) {
 	if encoded == "" {
 		return nil, errors.New("handles are required")
 	}
+	// Allow up to 32 bytes per handle plus the separator.
+	if len(encoded) > base64.URLEncoding.EncodedLen(max*33) {
+		return nil, errors.New("handles value too long")
+	}
 	decoded, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
 		decoded, err = base64.URLEncoding.DecodeString(encoded)

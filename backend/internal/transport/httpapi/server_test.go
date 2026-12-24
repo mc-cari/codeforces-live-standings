@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -49,6 +50,10 @@ func (gateway teamGateway) FetchStandings(context.Context, int) (domain.Standing
 }
 func (gateway teamGateway) FetchSubmissions(context.Context, int) ([]domain.Submission, error) {
 	return gateway.submissions, nil
+}
+
+func (gateway *stagedGateway) InitialUpdate(context.Context, int) (application.ContestUpdate, error) {
+	return application.ContestUpdate{Standings: gateway.standings}, nil
 }
 
 func (gateway *stagedGateway) FetchStandings(_ context.Context, _ int) (domain.Standings, error) {
@@ -235,6 +240,10 @@ func TestTeamMemberSelectionOverSSEReturnsOneTeamAndNoDuplicateRuns(t *testing.T
 		if len(payload.Standings.Rows) != 1 || len(payload.Submissions) != 2 || payload.Submissions[0].ID == payload.Submissions[1].ID {
 			t.Fatalf("handles %v returned %d rows and submissions %#v", selected, len(payload.Standings.Rows), payload.Submissions)
 		}
+		party := payload.Standings.Rows[0].Party
+		if party.TeamID != team.TeamID || !reflect.DeepEqual(party.Members, team.Members) {
+			t.Fatalf("wrong team returned: %+v", party)
+		}
 	}
 }
 
@@ -262,4 +271,4 @@ func readEvent(t *testing.T, reader *bufio.Reader) map[string]string {
 	}
 }
 
-var _ application.ContestGateway = (*stagedGateway)(nil)
+var _ application.PollingGateway = (*stagedGateway)(nil)

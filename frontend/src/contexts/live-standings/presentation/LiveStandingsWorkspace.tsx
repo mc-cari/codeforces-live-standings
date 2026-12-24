@@ -36,7 +36,7 @@ export default function LiveStandingsWorkspace({
   isUpdateStale,
 }: LiveStandingsWorkspaceProps) {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('standings');
-  const contestPhase = (globalStandings?.contest ?? contest)?.phase;
+  const contestPhase = (contest ?? globalStandings?.contest)?.phase;
   const isJudgingPending = contestPhase === 'PENDING_SYSTEM_TEST';
   const isSystemTesting = contestPhase === 'SYSTEM_TEST';
   const isJudging = isJudgingPending || isSystemTesting;

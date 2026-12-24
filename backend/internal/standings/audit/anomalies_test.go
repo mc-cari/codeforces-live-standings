@@ -80,3 +80,27 @@ func TestSyntheticHackAnomalies(t *testing.T) {
 		t.Fatal(kinds)
 	}
 }
+
+func TestReporterKeepsActiveThrottleAtCapacity(t *testing.T) {
+	now := time.Unix(3600, 0)
+	calls := 0
+	reporter := NewReporter()
+	reporter.now = func() time.Time { return now }
+	reporter.warn = func(string, ...any) { calls++ }
+
+	for id := 1; id <= maxKeys; id++ {
+		reporter.observe(id, "example")
+	}
+	reporter.observe(maxKeys+1, "example")
+	for id := 1; id <= maxKeys; id++ {
+		reporter.observe(id, "example")
+	}
+	if calls != maxKeys {
+		t.Fatalf("active throttle bypassed: %d warnings", calls)
+	}
+	now = now.Add(throttle)
+	reporter.observe(maxKeys+1, "example")
+	if calls != maxKeys+1 || len(reporter.pending) != maxKeys {
+		t.Fatalf("expired throttle entry was not reused: %d warnings, %d keys", calls, len(reporter.pending))
+	}
+}

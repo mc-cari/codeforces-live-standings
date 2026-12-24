@@ -56,3 +56,26 @@ test('SSE loads standings when the initial contest-info request fails', async ({
   await expect(page.getByTestId('contest-ribbon')).toContainText('Recovered SSE contest');
   await expect.poll(() => events.filter((event) => event.kind === 'view_displayed').length).toBe(1);
 });
+
+test('renders standings from the Go backend over SSE', async ({ page }) => {
+  test.skip(!process.env.LIVE_GO_BROWSER_URL, 'Requires the Go backend with the Codeforces fixture');
+  const contest = {
+    id: 1735, name: 'Live fixture', type: 'CF', phase: 'CODING',
+    durationSeconds: 8100, startTimeSeconds: Math.floor(Date.now() / 1000) - 600,
+  };
+  await page.route('**/api/codeforces?**', (route) => {
+    const method = new URL(route.request().url()).searchParams.get('method');
+    return route.fulfill({ json: { status: 'OK', result: method === 'contest.info' ? contest : [] } });
+  });
+  await page.route('**/api/telemetry', (route) => route.fulfill({ status: 204 }));
+
+  const snapshot = page.waitForResponse((response) => (
+    response.url().startsWith(process.env.LIVE_GO_BROWSER_URL + '/v1/contests/1735/events?')
+    && response.ok()
+  ));
+  const handle = Buffer.from('dabbler1').toString('base64url');
+  await page.goto(`/contests/1735/standings?contestType=normal&h=${handle}`);
+  await snapshot;
+  await expect(page.getByTestId('contest-ribbon')).toContainText('Codeforces Round 824 (Div. 2)');
+  await expect(page.getByText('dabbler1', { exact: true }).first()).toBeVisible();
+});

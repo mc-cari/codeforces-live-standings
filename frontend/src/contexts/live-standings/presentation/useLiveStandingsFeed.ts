@@ -192,7 +192,7 @@ export const useLiveStandingsFeed = ({
       completeInitialLoad();
     };
     const handleState = (state: string, contest?: LiveSnapshot['contest']) => {
-      if (contest) setContestInfo((current) => current || contest);
+      if (contest) setContestInfo(contest);
       if (state === 'stale') setIsUpdateStale(true);
       if (state === 'finished') setIsContestFinished(true);
     };

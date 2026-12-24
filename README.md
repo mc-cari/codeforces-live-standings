@@ -148,7 +148,7 @@ See [deployment, dashboard import, and metric definitions](monitoring/README.md)
 
 ## Alternative live-v3 engine
 
-Go owns the shared sessions, persistence, friend filtering, activation routes, SSE, and telemetry for both sources. Select `STANDINGS_SOURCE=codeforces` (default) for direct polling or `STANDINGS_SOURCE=livev3` for authoritative live-v3 scoring. The selection is fixed at startup.
+Go owns the shared sessions, friend filtering, activation routes, SSE, and telemetry for both sources. Select `STANDINGS_SOURCE=codeforces` (default) for direct polling or `STANDINGS_SOURCE=livev3` for authoritative live-v3 scoring. The selection is fixed at startup.
 
 Run `git submodule update --init vendor/live-v3`, then `docker compose -f docker-compose.live-v3.yml up --build -d`. The optional image contains Go, a JVM, and the standard CDS converter from the pinned fork. Go automatically starts one converter child process per active contest, shared by all viewers, with a private loopback listener. There is no application-specific Kotlin service or Docker-daemon dependency.
 
@@ -156,7 +156,7 @@ For a local deployment, build `:cds-converter:installDist -Plive.dev.embedFronte
 
 Go consumes individual CLICS events and coalesces scoreboard requests. The optional `x_live=true` extension carries native custom fields, judging progress, a feed-instance identifier, and a scoreboard event watermark. The adapter stages replay and publishes only a view reconciled with the matching calculated scoreboard. Duplicate content is ignored, existing IDs can change, explicit deletions remove records, and omitted replay entities remain retained. `include_unofficial=true` exposes supported unofficial calculated rows and engine tie ranks; default CLICS responses keep their standard shape and eligibility.
 
-SQLite scopes complete views and retained entities by source and contest. Restart restores active sessions with stale views and starts fresh workers; finished views remain available without a worker. Failed workers restart with bounded backoff. Live-v3's in-memory acquisition history is reloaded on restart; updates never observed by either process cannot be recovered. Go retains observed metadata and calculated standings, without adding an engine-history store.
+Go keeps live-v3 standings and retained feed entities in memory. Failed converter workers restart with bounded backoff. The Go session serves the last view as stale while a fresh worker rebuilds, then merges its feed with the retained entities. Restarting Go clears those sessions and views, and the next activation starts a fresh worker. Finished views stay available in memory until retention expires or Go exits. SQLite continues to store direct Codeforces submissions, the direct source's learned ICPC penalty, and lifetime usage metrics.
 
 The direct provider alone supplies the existing missing-row scoring fallback. Live-v3 rows, scores, order, and tie information are authoritative. Browser friend lists are projected from one complete view without recalculating scores.
 

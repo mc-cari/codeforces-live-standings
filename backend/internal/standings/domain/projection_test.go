@@ -170,3 +170,18 @@ func TestMissingRowsMatchCodeforcesDurationScoring(t *testing.T) {
 		})
 	}
 }
+
+func TestTeamsWithSameDisplayNameHaveIndependentFriendRanks(t *testing.T) {
+	a := Party{TeamID: 1, TeamName: "same", Members: []Member{{Handle: "alpha"}}}
+	b := Party{TeamID: 2, TeamName: "same", Members: []Member{{Handle: "beta"}}}
+	source := Standings{Authoritative: true, Rows: []RanklistRow{{Party: a, Rank: 7}, {Party: b, Rank: 8}}}
+	rows, runs := Project(Contest{}, &source, map[int]Submission{1: {ID: 1, Author: a}, 2: {ID: 2, Author: b}}, NewHandleSet([]string{"alpha", "beta"}))
+	if rows.Rows[0].Party.Rank != 1 || rows.Rows[1].Party.Rank != 2 {
+		t.Fatalf("unexpected standings: %+v", rows.Rows)
+	}
+	for _, run := range runs {
+		if run.Author.Rank != run.ID {
+			t.Fatalf("unexpected submission rank: %+v", run)
+		}
+	}
+}

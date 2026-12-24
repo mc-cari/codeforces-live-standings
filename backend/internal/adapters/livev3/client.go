@@ -30,7 +30,6 @@ type Config struct {
 	ManagerMode  bool
 	MaxWorkers   int
 	ReadyTimeout time.Duration
-	Store        application.ViewRepository
 }
 type result struct {
 	view application.ContestUpdate
@@ -50,7 +49,6 @@ type Client struct {
 	workers map[int]*worker
 }
 
-var _ application.ContestGateway = (*Client)(nil)
 var _ application.StreamingGateway = (*Client)(nil)
 
 func New(config Config) (*Client, error) {
@@ -77,7 +75,7 @@ func New(config Config) (*Client, error) {
 	}
 	return &Client{config: config, workers: make(map[int]*worker), audit: audit.NewReporter()}, nil
 }
-func (c *Client) get(id int) (*worker, error) {
+func (c *Client) get(id int, retained map[string]map[string][]byte) (*worker, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if w := c.workers[id]; w != nil {
@@ -89,7 +87,7 @@ func (c *Client) get(id int) (*worker, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &worker{cancel: cancel, done: make(chan struct{}), ready: make(chan struct{}), updates: make(chan result, 1)}
 	c.workers[id] = w
-	go func() { defer close(w.done); c.run(ctx, id, w) }()
+	go func() { defer close(w.done); c.run(ctx, id, w, retained) }()
 	return w, nil
 }
 func (c *Client) StopContest(id int) {
@@ -108,44 +106,29 @@ func (c *Client) StopContest(id int) {
 		c.mu.Unlock()
 	}
 }
-func (c *Client) FetchStandings(ctx context.Context, id int) (domain.Standings, error) {
-	w, err := c.get(id)
+func (c *Client) InitialUpdate(ctx context.Context, id int) (application.ContestUpdate, error) {
+	w, err := c.get(id, nil)
 	if err != nil {
-		return domain.Standings{}, err
+		return application.ContestUpdate{}, err
 	}
 	timer := time.NewTimer(c.config.ReadyTimeout)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		c.StopContest(id)
-		return domain.Standings{}, ctx.Err()
+		return application.ContestUpdate{}, ctx.Err()
 	case <-timer.C:
 		c.StopContest(id)
-		return domain.Standings{}, errors.New("converter readiness timeout")
+		return application.ContestUpdate{}, errors.New("converter readiness timeout")
 	case <-w.ready:
 		if w.initial.err != nil {
 			c.StopContest(id)
 		}
-		return w.initial.view.Standings, w.initial.err
+		return w.initial.view, w.initial.err
 	}
 }
-func (c *Client) InitialUpdate(ctx context.Context, id int) (application.ContestUpdate, error) {
-	if _, err := c.FetchStandings(ctx, id); err != nil {
-		return application.ContestUpdate{}, err
-	}
-	c.mu.Lock()
-	w := c.workers[id]
-	c.mu.Unlock()
-	if w == nil {
-		return application.ContestUpdate{}, errors.New("converter stopped during activation")
-	}
-	return w.initial.view, w.initial.err
-}
-func (c *Client) FetchSubmissions(context.Context, int) ([]domain.Submission, error) {
-	return nil, errors.New("stream source does not poll submissions")
-}
-func (c *Client) Stream(ctx context.Context, id int, publish func(application.ContestUpdate) error) error {
-	w, err := c.get(id)
+func (c *Client) Stream(ctx context.Context, id int, retained map[string]map[string][]byte, publish func(application.ContestUpdate)) error {
+	w, err := c.get(id, retained)
 	if err != nil {
 		return err
 	}
@@ -161,16 +144,14 @@ func (c *Client) Stream(ctx context.Context, id int, publish func(application.Co
 			if value.err != nil {
 				return value.err
 			}
-			if err := publish(value.view); err != nil {
-				return err
-			}
+			publish(value.view)
 			if value.view.Finished {
 				return nil
 			}
 		}
 	}
 }
-func (c *Client) run(ctx context.Context, id int, w *worker) {
+func (c *Client) run(ctx context.Context, id int, w *worker, retained map[string]map[string][]byte) {
 	first := true
 	send := func(value result) {
 		if first {
@@ -188,7 +169,7 @@ func (c *Client) run(ctx context.Context, id int, w *worker) {
 		}
 	}
 	defer close(w.updates)
-	err := c.convert(ctx, id, func(view application.ContestUpdate) { send(result{view: view}) })
+	err := c.convert(ctx, id, retained, func(view application.ContestUpdate) { send(result{view: view}) })
 	if err != nil {
 		send(result{err: err})
 	}
@@ -196,7 +177,7 @@ func (c *Client) run(ctx context.Context, id int, w *worker) {
 		send(result{err: errors.New("converter exited before readiness")})
 	}
 }
-func (c *Client) convert(ctx context.Context, id int, publish func(application.ContestUpdate)) error {
+func (c *Client) convert(ctx context.Context, id int, retained map[string]map[string][]byte, publish func(application.ContestUpdate)) error {
 	dir, err := os.MkdirTemp("", "standings-converter-")
 	if err != nil {
 		return err
@@ -221,7 +202,7 @@ func (c *Client) convert(ctx context.Context, id int, publish func(application.C
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
-	command := exec.CommandContext(ctx, c.config.Binary, "server", "--config-directory", dir, "--port", strconv.Itoa(port), "--ktor-arg=-host=127.0.0.1", "--no-auto-finalize")
+	command := exec.CommandContext(ctx, c.config.Binary, "server", "--config-directory", dir, "--port", strconv.Itoa(port), "--ktor-arg=-host=127.0.0.1", "--auto-finalize")
 	command.Dir = dir
 	command.Stdout = os.Stderr
 	command.Stderr = os.Stderr
@@ -258,16 +239,18 @@ func (c *Client) convert(ctx context.Context, id int, publish func(application.C
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return c.consume(ctx, id, base, publish)
+	return c.consume(ctx, id, base, retained, publish)
 }
 
-func (c *Client) consume(ctx context.Context, id int, base string, publish func(application.ContestUpdate)) error {
+func (c *Client) consume(ctx context.Context, id int, base string, retained map[string]map[string][]byte, publish func(application.ContestUpdate)) error {
 	client := &http.Client{Timeout: 10 * time.Second}
 	streamCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	req, _ := http.NewRequestWithContext(streamCtx, "GET", base+"/event-feed?x_live=true", nil)
 	req.Header.Set("Accept-Encoding", "identity")
-	response, err := (&http.Client{}).Do(req)
+	transport := &http.Transport{ResponseHeaderTimeout: c.config.ReadyTimeout}
+	defer transport.CloseIdleConnections()
+	response, err := (&http.Client{Transport: transport}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -302,16 +285,8 @@ func (c *Client) consume(ctx context.Context, id int, base string, publish func(
 		}
 		fail <- err
 	}()
-	entities := make(map[string]map[string][]byte)
-	if c.config.Store != nil {
-		saved, e := c.config.Store.LoadView(id)
-		if e != nil {
-			return e
-		}
-		if saved != nil && saved.Entities != nil {
-			entities = stageFreshTeamEntities(saved.Entities)
-		}
-	}
+	entities := stageFreshTeamEntities(retained)
+	changed := make(map[string]map[string]struct{})
 	currentToken := ""
 	lastBoard := time.Time{}
 	instance := ""
@@ -350,36 +325,53 @@ func (c *Client) consume(ctx context.Context, id int, base string, publish func(
 		}
 		// Do not consume beyond this scoreboard's watermark. Later events stay staged
 		// in the bounded reader channel until a matching calculated scoreboard arrives.
-		for currentToken != board.Live.Watermark {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case event, ok := <-events:
-				if !ok {
-					select {
-					case e := <-fail:
-						return e
-					default:
-						return io.EOF
-					}
-				}
-				if event.Live.Instance != instance {
-					return errors.New("feed and scoreboard instances differ")
-				}
-				applyEvent(entities, event)
-				currentToken = event.Token
-			}
+		waitCtx, cancelWait := context.WithTimeout(ctx, c.config.ReadyTimeout)
+		token, err := applyThroughWatermark(waitCtx, events, fail, entities, changed, instance, currentToken, board.Live.Watermark)
+		cancelWait()
+		if err != nil {
+			return err
 		}
+		currentToken = token
 		view, err := normalize(id, entities, board)
 		if err != nil {
 			return err
 		}
-		c.auditUpdate(view, entities)
 		publish(view)
+		c.auditUpdate(view, entities, changed)
+		clear(changed)
 		if view.Finished {
 			return nil
 		}
 	}
+}
+
+func applyThroughWatermark(ctx context.Context, events <-chan feedEvent, fail <-chan error, entities map[string]map[string][]byte, changed map[string]map[string]struct{}, instance, token, watermark string) (string, error) {
+	for token != watermark {
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("CLICS scoreboard watermark %q: %w", watermark, ctx.Err())
+		case event, ok := <-events:
+			if !ok {
+				select {
+				case err := <-fail:
+					return "", err
+				default:
+					return "", io.EOF
+				}
+			}
+			if event.Live.Instance != instance {
+				return "", errors.New("feed and scoreboard instances differ")
+			}
+			if applyEvent(entities, event) && (event.Type == "submissions" || event.Type == "runs") {
+				if changed[event.Type] == nil {
+					changed[event.Type] = make(map[string]struct{})
+				}
+				changed[event.Type][event.ID] = struct{}{}
+			}
+			token = event.Token
+		}
+	}
+	return token, nil
 }
 
 // A restarted engine publishes a complete team catalogue with new identity spelling.
@@ -388,41 +380,51 @@ func (c *Client) consume(ctx context.Context, id int, base string, publish func(
 func stageFreshTeamEntities(saved map[string]map[string][]byte) map[string]map[string][]byte {
 	staged := make(map[string]map[string][]byte, len(saved)+1)
 	for resource, values := range saved {
-		if resource == "teams" { continue }
+		if resource == "teams" {
+			continue
+		}
 		copy := make(map[string][]byte, len(values))
-		for id, payload := range values { copy[id] = payload }
+		for id, payload := range values {
+			copy[id] = payload
+		}
 		staged[resource] = copy
 	}
 	staged["teams"] = make(map[string][]byte)
 	return staged
 }
 
-func (c *Client) auditUpdate(view application.ContestUpdate, entities map[string]map[string][]byte) {
-	submissions := make([]domain.Submission, 0, len(view.Submissions))
-	for _, submission := range view.Submissions {
-		submissions = append(submissions, submission)
+func (c *Client) auditUpdate(view application.ContestUpdate, entities map[string]map[string][]byte, changed map[string]map[string]struct{}) {
+	submissions := make([]domain.Submission, 0, len(changed["submissions"]))
+	for resource, ids := range changed {
+		for id := range ids {
+			var item entity
+			if json.Unmarshal(entities[resource][id], &item) != nil {
+				continue
+			}
+			if raw := item.Live.Fields["codeforces.submission"]; raw != "" {
+				var submission domain.Submission
+				if json.Unmarshal([]byte(raw), &submission) == nil {
+					submissions = append(submissions, submission)
+				}
+			}
+			if raw := item.Live.Fields["codeforces.hack"]; raw != "" {
+				var hack struct {
+					ID                  int          `json:"id"`
+					CreationTimeSeconds int64        `json:"creationTimeSeconds"`
+					Hacker              domain.Party `json:"hacker"`
+					Defender            domain.Party `json:"defender"`
+				}
+				if json.Unmarshal([]byte(raw), &hack) == nil {
+					c.audit.ObserveHack(view.Standings.Contest, hack.ID, hack.CreationTimeSeconds, hack.Hacker, hack.Defender, view.Standings)
+				}
+			}
+		}
 	}
-	c.audit.ObserveSubmissions(view.Standings, submissions)
-	for _, payload := range entities["runs"] {
-		var item entity
-		if json.Unmarshal(payload, &item) != nil {
-			continue
-		}
-		raw := item.Live.Fields["codeforces.hack"]
-		if raw == "" {
-			continue
-		}
-		var hack struct {
-			ID                  int          `json:"id"`
-			CreationTimeSeconds int64        `json:"creationTimeSeconds"`
-			Hacker              domain.Party `json:"hacker"`
-			Defender            domain.Party `json:"defender"`
-		}
-		if json.Unmarshal([]byte(raw), &hack) == nil {
-			c.audit.ObserveHack(view.Standings.Contest, hack.ID, hack.CreationTimeSeconds, hack.Hacker, hack.Defender, view.Standings)
-		}
+	if len(submissions) > 0 {
+		c.audit.ObserveSubmissions(view.Standings, submissions)
 	}
 }
+
 func getJSON(ctx context.Context, client *http.Client, url string, value any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {

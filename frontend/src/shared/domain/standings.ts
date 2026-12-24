@@ -28,7 +28,8 @@ type RanklistRow = {
 };
 
 type Standings = {
-  contest: { type: string; durationSeconds: number };
+  contest: { id?: number; type: string; durationSeconds: number };
+  icpcPenaltyRule?: { minutes: number };
   problems: Problem[];
   rows: RanklistRow[];
 };
@@ -43,6 +44,26 @@ type Submission = {
 };
 
 type ParticipantName = (party: Participant) => string;
+
+export const observedWrongAttemptPenalty = (standings: Standings) => {
+  if (standings.icpcPenaltyRule) return standings.icpcPenaltyRule.minutes;
+
+  const candidates = new Set<number>();
+  for (const row of standings.rows) {
+    if (row.party.participantType !== 'CONTESTANT') continue;
+    const solved = (row.problemResults ?? []).filter((result) => result.points > 0);
+    if (row.points !== solved.length || solved.some((result) => (
+      (result.bestSubmissionTimeSeconds ?? 0) <= 0 || result.rejectedAttemptCount < 0
+    ))) continue;
+    const minutes = solved.reduce((sum, result) => sum + Math.floor((result.bestSubmissionTimeSeconds ?? 0) / 60), 0);
+    const wrong = solved.reduce((sum, result) => sum + result.rejectedAttemptCount, 0);
+    const extra = row.penalty - minutes;
+    if (wrong > 0 && extra >= 0 && extra % wrong === 0) candidates.add(extra / wrong);
+  }
+
+  if (candidates.size === 1) return [...candidates][0];
+  return undefined;
+};
 
 const isPenalizedAttempt = (submission: Submission) => (
   submission.verdict !== 'OK'
@@ -102,6 +123,10 @@ export const addMissingParticipantRows = <
   const solvedProblems = new Map<string, Set<string>>();
   const problemIndexes = new Map(standings.problems.map((problem, index) => [problem.index, index]));
 
+  const penaltyMinutes = standings.contest.type === 'ICPC'
+    ? observedWrongAttemptPenalty(standings) ?? ((standings.contest.id ?? 100000) < 100000 ? 10 : 20)
+    : 0;
+
   submissions
     .filter((submission) => (
       submission.relativeTimeSeconds >= 0
@@ -135,7 +160,7 @@ export const addMissingParticipantRows = <
           result.points = 1;
           result.bestSubmissionTimeSeconds = submission.relativeTimeSeconds;
           result.penalty = Math.floor(submission.relativeTimeSeconds / 60)
-            + result.rejectedAttemptCount * 20;
+            + result.rejectedAttemptCount * penaltyMinutes;
           row.points += 1;
           row.penalty += result.penalty;
           return;

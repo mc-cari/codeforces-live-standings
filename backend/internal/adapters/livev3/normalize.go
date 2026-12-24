@@ -63,7 +63,7 @@ type entity struct {
 	Live extension       `json:"x_live"`
 }
 
-func applyEvent(entities map[string]map[string][]byte, event feedEvent) {
+func applyEvent(entities map[string]map[string][]byte, event feedEvent) bool {
 	if entities[event.Type] == nil {
 		entities[event.Type] = make(map[string][]byte)
 	}
@@ -72,23 +72,33 @@ func applyEvent(entities map[string]map[string][]byte, event feedEvent) {
 		id = "contest"
 	}
 	if len(event.Data) == 0 || bytes.Equal(event.Data, []byte("null")) {
+		_, existed := entities[event.Type][id]
 		delete(entities[event.Type], id)
-		return
+		return existed
 	}
 	// An ordinary event following a metadata event must retain its metadata. The
 	// exporter can emit both a metadata change and a standard entity change.
 	live := event.Live
 	live.Instance = ""
 	live.Watermark = ""
-	if live.Fields == nil {
-		var old entity
-		_ = json.Unmarshal(entities[event.Type][id], &old)
-		live.Fields = old.Live.Fields
+	var old entity
+	_ = json.Unmarshal(entities[event.Type][id], &old)
+	if len(old.Live.Fields) > 0 {
+		fields := make(map[string]string, len(old.Live.Fields)+len(live.Fields))
+		for key, value := range old.Live.Fields {
+			fields[key] = value
+		}
+		for key, value := range live.Fields {
+			fields[key] = value
+		}
+		live.Fields = fields
 	}
 	payload, _ := json.Marshal(entity{Data: event.Data, Live: live})
-	if !bytes.Equal(entities[event.Type][id], payload) {
-		entities[event.Type][id] = payload
+	if bytes.Equal(entities[event.Type][id], payload) {
+		return false
 	}
+	entities[event.Type][id] = payload
+	return true
 }
 func seconds(value string) int {
 	parts := strings.Split(value, ":")
@@ -111,18 +121,23 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 	if native.Contest.ID != id {
 		return application.ContestUpdate{}, fmt.Errorf("unexpected contest ID %d", native.Contest.ID)
 	}
+	finished := false
 	if state := board.State; state != nil {
 		native.Contest.Frozen = state.Frozen != "" && state.Thawed == ""
 		switch {
 		case state.Finalized != "" || state.EndOfUpdates != "":
+			finished = true
 			native.Contest.Phase = "FINISHED"
 		case state.Started == "":
 			native.Contest.Phase = "BEFORE"
-		case native.Contest.Phase == "FINISHED" && state.Ended == "":
+		case native.Contest.Phase == "FINISHED":
 			native.Contest.Phase = "SYSTEM_TEST"
 		case native.Contest.Phase == "BEFORE":
 			native.Contest.Phase = "CODING"
 		}
+	}
+	if !finished && native.Contest.Phase == "FINISHED" {
+		native.Contest.Phase = "SYSTEM_TEST"
 	}
 	standings := domain.Standings{Contest: native.Contest, Problems: native.Problems, Rows: make([]domain.RanklistRow, 0), Authoritative: true}
 	teams := make(map[string]domain.Party)
@@ -201,8 +216,7 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 		}
 		submissions[submission.ID] = submission
 	}
-	// Maps are copied because the feed continues staging while SQLite and browsers
-	// retain this immutable version.
+	// The worker stages new events while the Go session retains this version.
 	retained := make(map[string]map[string][]byte, len(entities))
 	for resource, values := range entities {
 		retained[resource] = make(map[string][]byte, len(values))
@@ -210,5 +224,5 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 			retained[resource][key] = data
 		}
 	}
-	return application.ContestUpdate{Standings: standings, Submissions: submissions, Entities: retained, Finished: native.Contest.Phase == "FINISHED"}, nil
+	return application.ContestUpdate{Standings: standings, Submissions: submissions, Entities: retained, Finished: finished}, nil
 }

@@ -8,21 +8,23 @@ import (
 )
 
 type StoredContest struct {
-	FinishedAt *time.Time
-	Contest    domain.Contest
-	Revision   int64
+	Contest  domain.Contest
+	Revision int64
 }
 
 type Repository interface {
 	SaveContest(domain.Contest, time.Time) error
 	LoadActive() ([]StoredContest, error)
+	LoadPenaltyRule(int) (*domain.PenaltyRule, error)
+	SavePenaltyRule(int, domain.PenaltyRule) error
 	LoadSubmissions(int) (map[int]domain.Submission, error)
 	SaveSubmissions(int, []domain.Submission) (int, error)
 	BumpRevision(int, string, bool, time.Time) (int64, error)
 	CleanupExpired(time.Time) error
 }
 
-type ContestGateway interface {
+type PollingGateway interface {
+	ContestSource
 	FetchSubmissions(context.Context, int) ([]domain.Submission, error)
 	FetchStandings(context.Context, int) (domain.Standings, error)
 }
@@ -40,17 +42,14 @@ type ContestUpdate struct {
 	Submissions map[int]domain.Submission
 	Entities    map[string]map[string][]byte
 	Finished    bool
+	Stale       bool
 }
 
 // StreamingGateway supplies authoritative views. Errors retain the last view.
 type StreamingGateway interface {
-	Stream(context.Context, int, func(ContestUpdate) error) error
+	ContestSource
+	Stream(context.Context, int, map[string]map[string][]byte, func(ContestUpdate)) error
 	StopContest(int)
-}
-
-type ViewRepository interface {
-	LoadView(int) (*ContestUpdate, error)
-	SaveView(int, ContestUpdate, int64) error
 }
 
 // ContestSource initializes the same complete view for polling and streaming adapters.

@@ -20,6 +20,10 @@ type memoryRepository struct {
 
 func (repository *memoryRepository) SaveContest(domain.Contest, time.Time) error { return nil }
 func (repository *memoryRepository) LoadActive() ([]StoredContest, error)        { return nil, nil }
+func (repository *memoryRepository) LoadPenaltyRule(int) (*domain.PenaltyRule, error) {
+	return nil, nil
+}
+func (repository *memoryRepository) SavePenaltyRule(int, domain.PenaltyRule) error { return nil }
 func (repository *memoryRepository) LoadSubmissions(int) (map[int]domain.Submission, error) {
 	return repository.submissions, nil
 }
@@ -39,6 +43,10 @@ type staticGateway struct {
 	standingsError   error
 }
 
+func (gateway staticGateway) InitialUpdate(context.Context, int) (ContestUpdate, error) {
+	return ContestUpdate{Standings: gateway.standings}, gateway.standingsError
+}
+
 func (gateway staticGateway) FetchSubmissions(context.Context, int) ([]domain.Submission, error) {
 	return gateway.submissions, gateway.submissionsError
 }
@@ -51,12 +59,12 @@ func TestSubscriberReceivesSnapshotThenPatch(t *testing.T) {
 	standings := domain.Standings{Contest: contest}
 	repository := &memoryRepository{submissions: make(map[int]domain.Submission)}
 	gateway := staticGateway{standings: standings, submissions: []domain.Submission{{ID: 1, Author: domain.Party{Members: []domain.Member{{Handle: "tourist"}}}}}}
-	session := newSession(repository, gateway, time.Hour, contest, &standings, 1, repository.submissions, nil)
+	session := newSession(repository, nil, contest, &standings, 1, repository.submissions, nil)
 	subscriber := session.Subscribe([]string{"tourist"})
 	if event := <-subscriber.Events; event.Kind != "snapshot" {
 		t.Fatalf("expected snapshot, got %s", event.Kind)
 	}
-	if !session.poll(context.Background()) {
+	if !session.poll(context.Background(), gateway) {
 		t.Fatal("coding session unexpectedly stopped")
 	}
 	event := <-subscriber.Events
@@ -82,7 +90,7 @@ func TestSubmissionHistoryOmissionsAndRecovery(t *testing.T) {
 	standings := domain.Standings{Contest: contest}
 	repository := &memoryRepository{submissions: make(map[int]domain.Submission)}
 	observer := &historyObserver{}
-	session := newSession(repository, staticGateway{}, time.Hour, contest, &standings, 0, repository.submissions, observer)
+	session := newSession(repository, nil, contest, &standings, 0, repository.submissions, observer)
 	for _, response := range []struct {
 		ids          []int
 		err          error
@@ -101,8 +109,8 @@ func TestSubmissionHistoryOmissionsAndRecovery(t *testing.T) {
 		for _, id := range response.ids {
 			submissions = append(submissions, domain.Submission{ID: id})
 		}
-		session.gateway = staticGateway{standings: standings, submissions: submissions, submissionsError: response.err, standingsError: response.standingsErr}
-		if !session.poll(context.Background()) {
+		gateway := staticGateway{standings: standings, submissions: submissions, submissionsError: response.err, standingsError: response.standingsErr}
+		if !session.poll(context.Background(), gateway) {
 			t.Fatal("coding session stopped")
 		}
 	}
@@ -129,8 +137,8 @@ func TestSubmissionHistoryComparesRestoredIDs(t *testing.T) {
 	repository := &memoryRepository{submissions: stored}
 	observer := &historyObserver{}
 	gateway := staticGateway{standings: standings, submissions: []domain.Submission{{ID: 102}}}
-	session := newSession(repository, gateway, time.Hour, contest, &standings, 1, stored, observer)
-	session.poll(context.Background())
+	session := newSession(repository, nil, contest, &standings, 1, stored, observer)
+	session.poll(context.Background(), gateway)
 	if !reflect.DeepEqual(observer.missing, []int{1}) {
 		t.Fatalf("restored observations: %v", observer.missing)
 	}
@@ -146,8 +154,8 @@ func TestSubmissionHistoryDoesNotTreatVerdictUpdatesAsOmissions(t *testing.T) {
 	repository := &memoryRepository{submissions: stored}
 	observer := &historyObserver{}
 	gateway := staticGateway{standings: standings, submissions: []domain.Submission{{ID: 101, Verdict: "OK"}}}
-	session := newSession(repository, gateway, time.Hour, contest, &standings, 1, stored, observer)
-	session.poll(context.Background())
+	session := newSession(repository, nil, contest, &standings, 1, stored, observer)
+	session.poll(context.Background(), gateway)
 	if !reflect.DeepEqual(observer.missing, []int{0}) {
 		t.Fatalf("verdict update observations: %v", observer.missing)
 	}

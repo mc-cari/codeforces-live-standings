@@ -68,21 +68,22 @@ func TestICPCPenaltyRetention(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer repository.Close()
-			store, err := repository.Scope(engine)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var gateway application.ContestGateway
+			var newManager func(application.Config) *application.Manager
 			if engine == "codeforces" {
-				gateway = codeforces.NewClient(upstream.URL+"/", &http.Client{Timeout: time.Second * 5}, 0)
+				gateway := codeforces.NewClient(upstream.URL+"/", &http.Client{Timeout: time.Second * 5}, 0)
+				newManager = func(config application.Config) *application.Manager {
+					return application.NewManager(repository, gateway, config)
+				}
 			} else {
-				source, err := livev3.New(livev3.Config{Binary: binary, APIBaseURL: upstream.URL + "/", Store: store})
+				source, err := livev3.New(livev3.Config{Binary: binary, APIBaseURL: upstream.URL + "/"})
 				if err != nil {
 					t.Fatal(err)
 				}
-				gateway = source
+				newManager = func(config application.Config) *application.Manager {
+					return application.NewStreamingManager(source, config)
+				}
 			}
-			manager := application.NewManager(store, gateway, application.Config{MaxActiveContests: 3, PollInterval: time.Millisecond * 50, RetentionPeriod: time.Hour})
+			manager := newManager(application.Config{MaxActiveContests: 3, PollInterval: time.Millisecond * 50, RetentionPeriod: time.Hour})
 			api := httptest.NewServer(httpapi.NewServer(manager, httpapi.Config{MaxStreams: 2}))
 			defer api.Close()
 			defer manager.Stop()
@@ -136,18 +137,18 @@ func TestICPCPenaltyRetention(t *testing.T) {
 				}
 			}
 			if engine == "codeforces" {
-				saved, err := store.LoadView(100001)
+				saved, err := repository.LoadPenaltyRule(100001)
 				if err != nil {
 					t.Fatal(err)
 				}
 				expected := 7
-				if saved == nil || saved.Standings.ICPCPenaltyRule == nil || saved.Standings.ICPCPenaltyRule.Minutes != expected {
+				if saved == nil || saved.Minutes != expected {
 					t.Fatal("penalty rule not persisted")
 				}
 				response.Body.Close()
 				manager.Stop()
 				// Reactivation must prefer the persisted rule over conflicting API evidence.
-				restored := application.NewManager(store, gateway, application.Config{MaxActiveContests: 3, PollInterval: time.Hour, RetentionPeriod: time.Hour})
+				restored := newManager(application.Config{MaxActiveContests: 3, PollInterval: time.Hour, RetentionPeriod: time.Hour})
 				defer restored.Stop()
 				if _, err := restored.ActivateContest(ctx, 100001); err != nil {
 					t.Fatal(err)

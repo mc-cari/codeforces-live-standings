@@ -155,7 +155,10 @@ func (client *Client) InitialUpdate(ctx context.Context, id int) (application.Co
 	}
 	submissions, err := client.FetchSubmissions(ctx, id)
 	if err != nil {
-		return application.ContestUpdate{}, err
+		if ctx.Err() != nil {
+			return application.ContestUpdate{}, ctx.Err()
+		}
+		return application.ContestUpdate{Standings: standings, Stale: true}, nil
 	}
 	all := make(map[int]domain.Submission, len(submissions))
 	for _, submission := range submissions {

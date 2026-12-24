@@ -44,11 +44,17 @@ func (r *Reporter) observeFields(contest int, kind string, fields []string, ids 
 	defer r.mu.Unlock()
 	k := key{contest, kind}
 	p := r.pending[k]
+	now := r.now()
 	if p == nil {
 		if len(r.pending) >= maxKeys {
-			for old := range r.pending {
-				delete(r.pending, old)
-				break
+			for old, entry := range r.pending {
+				if now.Sub(entry.last) >= throttle {
+					delete(r.pending, old)
+					break
+				}
+			}
+			if len(r.pending) >= maxKeys {
+				return
 			}
 		}
 		p = &pending{}
@@ -72,7 +78,6 @@ func (r *Reporter) observeFields(contest int, kind string, fields []string, ids 
 			p.ids = append(p.ids, id)
 		}
 	}
-	now := r.now()
 	if !p.last.IsZero() && now.Sub(p.last) < throttle {
 		return
 	}

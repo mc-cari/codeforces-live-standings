@@ -331,7 +331,6 @@ export const useLiveStandingsFeed = ({
       }
 
     } catch {
-      // The incomplete indicator remains available for a subsequent retry.
     } finally {
       if (retryRequest.current === controller) {
         retryRequest.current = undefined;
@@ -356,17 +355,17 @@ export const useLiveStandingsFeed = ({
       ]).then(([official, remote]) => {
         if (!controller.signal.aborted) applyProjection(official, remote, true);
       }).catch(() => {}) : Promise.resolve();
+      const started = hackVersions.current.clock;
       try {
         const incoming = await codeforcesLiveContestGateway.getHacks(contestId, controller.signal);
         if (controller.signal.aborted) return;
-        receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)));
+        receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)), false, started);
         setHacksLoaded(true);
       } catch {
         if (!controller.signal.aborted) setHacksLoaded(false);
       }
       await finalData;
     };
-    // Do not restart the 30 second cadence when the phase changes.
     const timer = window.setInterval(load, 30_000);
     void load();
     return () => { controller.abort(); window.clearInterval(timer); };

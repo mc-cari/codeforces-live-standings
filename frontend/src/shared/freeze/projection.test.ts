@@ -10,7 +10,7 @@ const board = (type = 'ICPC') => ({
   contest: { id: 1, type, durationSeconds: 7200 },
   problems: [{ index: 'A', points: 500 }, { index: 'B', points: 1000 }],
   rows: ['alpha', 'beta'].map((name) => ({ party: party(name), rank: 1, points: 9999, penalty: 999,
-    problemResults: [0, 1].map(() => ({ points: 999, rejectedAttemptCount: 99, bestSubmissionTimeSeconds: 7000 })),
+    problemResults: [0, 1].map(() => ({ points: 999, penalty: 0, rejectedAttemptCount: 99, bestSubmissionTimeSeconds: 7000 })),
   })),
 } as ReplayStandings);
 const event = (id: number, name: string, time: number, verdict = 'OK', problem = 'A') => ({
@@ -117,18 +117,38 @@ test('pre-cutoff verdicts that settle after capture update the frozen cell', () 
 });
 
 test('a solve already on the official baseline is counted once when its delayed verdict arrives', () => {
-  const baseline = board();
-  baseline.rows[0].points = 1;
-  baseline.rows[0].penalty = 2;
-  baseline.rows[0].problemResults[0] = {
-    points: 1, penalty: 2, rejectedAttemptCount: 0, bestSubmissionTimeSeconds: 120, type: 'FINAL',
-  };
-  const pending = event(1, 'alpha', 120, 'TESTING');
-  const view = projectVisible(baseline, [event(1, 'alpha', 120)], 7200, 3600, undefined, false, false, [],
-    baseline, { events: [pending], hacks: [] });
-  const row = view.standings.rows.find(({ party: { members } }) => members[0].handle === 'alpha')!;
-  assert.equal(row.points, 1);
-  assert.equal(row.penalty, 2);
+  for (const submissionTime of [0, 120]) {
+    const baseline = board();
+    const penalty = Math.floor(submissionTime / 60);
+    baseline.rows[0].points = 1;
+    baseline.rows[0].penalty = penalty;
+    baseline.rows[0].problemResults[0] = {
+      points: 1, penalty, rejectedAttemptCount: 0, bestSubmissionTimeSeconds: submissionTime, type: 'FINAL',
+    };
+    const pending = event(1, 'alpha', submissionTime, 'TESTING');
+    const view = projectVisible(baseline, [event(1, 'alpha', submissionTime)], 7200, 3600, undefined, false, false, [],
+      baseline, { events: [pending], hacks: [] });
+    const row = view.standings.rows.find(({ party: { members } }) => members[0].handle === 'alpha')!;
+    assert.equal(row.points, 1);
+    assert.equal(row.penalty, penalty);
+  }
+});
+
+test('settled rejected attempts reconcile against the official baseline and captured activity', () => {
+  for (const baselineAttemptCount of [0, 1]) {
+    const baseline = board();
+    baseline.rows[0].points = 0;
+    baseline.rows[0].penalty = 0;
+    baseline.rows[0].problemResults[0] = {
+      points: 0, penalty: 0, rejectedAttemptCount: baselineAttemptCount, bestSubmissionTimeSeconds: 0, type: 'FINAL',
+    };
+    const pending = event(1, 'alpha', 120, 'TESTING');
+    const settled = event(1, 'alpha', 120, 'WRONG_ANSWER');
+    const view = projectVisible(baseline, [settled], 7200, 3600, undefined, false, false, [],
+      baseline, { events: [pending], hacks: [] });
+    const row = view.standings.rows.find(({ party: { members } }) => members[0].handle === 'alpha')!;
+    assert.equal(row.problemResults[0].rejectedAttemptCount, 1);
+  }
 });
 
 test('freeze reconstruction learns the official ICPC penalty before dropping rows', () => {

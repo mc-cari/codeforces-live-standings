@@ -17,7 +17,7 @@ export default function FreezeControls({ freeze }: { freeze: ReturnType<typeof u
               : `Standings frozen · ${formatFreezeTime(freeze.cutoff)} from start`}
     </span>
     {freeze.waitingForJudging && freeze.state !== 'unfrozen' && <span role="status" className="text-sm">Waiting for judging</span>}
-    {freeze.provisional && <span className="text-sm font-semibold">Provisional results</span>}
+    {freeze.provisional && <span role="status" aria-live="polite" className="text-sm font-semibold">Provisional results</span>}
     {freeze.state !== 'unfrozen' && <>
       {freeze.canOverride && <button className={button} onClick={() => {
         freeze.revealAnyway();

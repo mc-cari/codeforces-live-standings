@@ -50,8 +50,6 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
         const source = official.get(getName(row.party));
         row.problemResults.forEach((cell, index) => {
           const observed = source?.problemResults[index];
-          // A matching visible solve can use its official score, including scoring
-          // rules from older rounds. A hidden or different solve supplies no score.
           if (observed && observed.points > 0 && cell.points > 0
             && observed.bestSubmissionTimeSeconds === cell.bestSubmissionTimeSeconds
             && observed.rejectedAttemptCount === cell.rejectedAttemptCount) {
@@ -91,12 +89,13 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
             result.problemResults[index] = cell;
           } else if (baselineActivity) {
             const captured = prior?.problemResults[index];
-            const baselineHasSolve = original.points > 0 && cell.points > 0 && original.bestSubmissionTimeSeconds > 0
+            const baselineSolveMatchesCurrentCell = original.points > 0 && cell.points > 0
               && original.bestSubmissionTimeSeconds === cell.bestSubmissionTimeSeconds;
-            const old = baselineHasSolve ? original : captured;
+            const old = baselineSolveMatchesCurrentCell ? original : captured;
             const points = cell.points - (old?.points ?? 0);
             const penalty = cell.penalty - (old?.penalty ?? 0);
-            const attempts = cell.rejectedAttemptCount - (old?.rejectedAttemptCount ?? 0);
+            const previousRejectedAttemptCount = Math.max(original.rejectedAttemptCount, captured?.rejectedAttemptCount ?? 0);
+            const attempts = cell.rejectedAttemptCount - previousRejectedAttemptCount;
             if (!points && !penalty && !attempts) return;
             const updated = { ...original,
               points: Math.max(0, original.points + points),
@@ -138,8 +137,9 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
       });
     }
     for (const hack of visibleHacks) {
-      // An observed official baseline already includes all pre-cutoff hack points.
-      if (baseline && cutoff !== undefined && hack.creationTimeSeconds - standings.contest.startTimeSeconds < cutoff) continue;
+      const isIncludedInFreezeBaseline = baseline && cutoff !== undefined
+        && hack.creationTimeSeconds - standings.contest.startTimeSeconds < cutoff;
+      if (isIncludedInFreezeBaseline) continue;
       const row = rows.find((candidate) => sameParty(candidate.party, hack.hacker));
       if (!row) continue;
       row.points += hackPoints(standings.contest.type, hack.verdict);

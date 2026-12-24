@@ -1,4 +1,4 @@
-# ADR 0001 — Hack events in live standings and replay
+# ADR 0001 — Hacks
 
 **Status** — Accepted
 

@@ -37,7 +37,7 @@ It has support for:
 The website works with old contests and live contests and also shows the practice submissions.
 
 ### Freeze, reveal, and share
-See the [Freeze and reveal ADR](docs/adr/0002-viewer-side-standings-freeze-and-reveal.md) for the design decisions and mockups.
+See the [Freeze and reveal ADR](docs/adr/0002-freeze-and-reveal.md) for the design decisions and mockups.
 
 Enable **Freeze standings** during setup to hide results from the last chosen number of minutes.
 The cutoff is measured from contest start; submissions and hacks exactly at the cutoff are hidden too.
@@ -77,7 +77,7 @@ for other outcomes; ICPC contests receive no hack adjustment. These adjustments 
 the hacker. Defender scores come from their submissions' latest API verdicts, including
 `CHALLENGED`; replay does not invent an earlier accepted verdict or retain verdict history.
 See the [Codeforces scoring rules](https://codeforces.com/blog/entry/4088?locale=en).
-See the [hack events ADR](docs/adr/0001-hack-events-in-live-standings-and-replay.md) for the data sources and recovery behavior.
+See the [Hacks ADR](docs/adr/0001-hacks.md) for the data sources and recovery behavior.
 
 Hacks use their creation time on the replay timeline. Events after the contest appear at its
 terminal position. Frozen hacks expose neither their rows nor

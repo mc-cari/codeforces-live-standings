@@ -1,4 +1,4 @@
-# ADR 0002 — Viewer-side standings freeze and reveal
+# ADR 0002 — Freeze and reveal
 
 **Status** — Accepted
 
@@ -29,7 +29,7 @@ stateDiagram-v2
 
 - Apply the freeze in the frontend for both live data sources and replay. The shareable `freezeMinutes` setting is the number of minutes to hide at the end of the contest. The cutoff is the contest duration minus that interval. The freeze covers events at or after the cutoff. Before then, show the regular view without a scheduled freeze banner.
 - Preserve the last observed pre-cutoff board and its activity in memory when a live viewer crosses the cutoff. Reconstruct from available events for late arrivals and replay. A restart or reload can lose that observed baseline. Freeze is a presentation feature; source results remain available outside the frozen view.
-- Continue ingesting updates during the freeze. System-test activity can appear in the regular submission queue with an empty verdict cell when the result is hidden. A submission keeps its row as judging updates arrive. Use timestamped hack events for their reveal and score effects. See [ADR 0001](0001-hack-events-in-live-standings-and-replay.md).
+- Continue ingesting updates during the freeze. System-test activity can appear in the regular submission queue with an empty verdict cell when the result is hidden. A submission keeps its row as judging updates arrive. Use timestamped hack events for their reveal and score effects. See [ADR 0001](0001-hacks.md).
 - Normally enable **Start reveal** after judging settles. **Reveal anyway** can open a provisional reveal after contest time ends. **Next** reveals one pending problem cell or hack, and **Auto reveal** invokes the same operation about every 1.5 seconds until paused, out of revealable events, or complete. Rewinding in replay resets the reveal. Completion requires no remaining reveal targets, a ready reveal, and complete hack coverage.
 - Use official standings after a completed reveal. **Unfreeze now** restores the latest standings in live mode or the standings at the current replay position. Instant unfreeze persists as `freezeView=unfrozen` in the URL. Reveal progress is local to the viewer.
 - Present contest status as plain text next to the clock. Keep freeze status and actions in a compact toolbar below it, with **Start reveal** or **Next** as the primary action and **Unfreeze now** secondary. Allow controls to wrap on narrow screens while the live panels retain their internal scrolling.

@@ -77,5 +77,6 @@ test('renders standings from the Go backend over SSE', async ({ page }) => {
   await page.goto(`/contests/1735/standings?contestType=normal&h=${handle}`);
   await snapshot;
   await expect(page.getByTestId('contest-ribbon')).toContainText('Codeforces Round 824 (Div. 2)');
-  await expect(page.getByText('dabbler1', { exact: true }).first()).toBeVisible();
+  const standings = page.getByRole('region', { name: 'Current standings' });
+  await expect(standings.getByRole('link', { name: 'dabbler1', exact: true })).toBeVisible();
 });

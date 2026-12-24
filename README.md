@@ -52,11 +52,10 @@ reveals and scores once. Use **Next**, or **Auto reveal** to advance every 1.5 s
 advancement. Reloading restarts the ceremony, and seeking a replay clears reveal progress.
 
 Reveal normally waits for Codeforces `FINISHED` and settled verdicts for the selected participants'
-contest submissions. During system testing, both live sources show a **System judging** lane in the
-submissions panel. Submissions enter in the order we first see them testing, with original submission
-time breaking ties within an update. Existing rows keep their original place in the submission feed.
-For entries after the viewer's freeze cutoff, the judging lane shows the participant and problem but
-hides the verdict and test count until reveal.
+contest submissions. During system testing, both live sources move submissions back to the newest
+end of the live queue when they first appear in testing, with original submission time breaking ties
+within an update. Their verdicts update in place. For entries after the viewer's freeze cutoff,
+the queue shows the participant and problem but hides the verdict and test count until reveal.
 
 **Reveal anyway** replaces **Start reveal** while judging is pending after the contest ends. It shows
 provisional results that can still change. Practice submissions do not block reveal, and live polling

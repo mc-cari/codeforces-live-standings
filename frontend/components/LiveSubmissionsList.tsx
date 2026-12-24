@@ -5,19 +5,27 @@ import React, { useEffect, useRef } from 'react';
 import type { Standings, Submission } from '@/src/shared/domain/contest';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import LiveSubmission from './LiveSubmission';
+import type { JudgingRow } from '@/src/contexts/live-standings/domain/systemJudging';
 
 export default function LiveSubmissionsList({
-  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '', isVisible = true, judgingIds,
+  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '', isVisible = true, judgingRows = [],
 } :
 { hacks?: Hack[]; hacksIncomplete?: boolean; retryHacks?: () => void; hacksLoading?: boolean;
-  judgingIds?: ReadonlySet<number>; focused?: string; isVisible?: boolean; submissions : Submission[], newSubmissionsCount : number,
+  judgingRows?: readonly JudgingRow[]; focused?: string; isVisible?: boolean; submissions : Submission[], newSubmissionsCount : number,
   globalStandings : Standings | undefined,
   userRank : Map<string, string> }) {
   const reduced = useReducedMotion();
-  const entries = [
+  const judgingIds = new Set(judgingRows.map(({ id }) => id));
+  const visibleSubmissions = new Map(submissions.map((submission) => [submission.id, submission]));
+  const recentActivity = [
     ...submissions.map((submission, position) => ({ kind: 'submission' as const, key: `submission:${submission.id}`, time: submission.creationTimeSeconds, submission, position })),
     ...hacks.map((hack) => ({ kind: 'hack' as const, key: `hack:${hack.id}`, time: hack.creationTimeSeconds, hack })),
-  ].sort((a, b) => b.time - a.time || b.key.localeCompare(a.key)).slice(0, MAX_SUBMISSIONS_IN_MEMORY);
+  ].filter((entry) => entry.kind !== 'submission' || !judgingIds.has(entry.submission.id))
+    .sort((a, b) => b.time - a.time || b.key.localeCompare(a.key));
+  const entries = [
+    ...[...judgingRows].reverse().map((judging) => ({ kind: 'judging' as const, key: `submission:${judging.id}`, judging })),
+    ...recentActivity,
+  ].slice(0, MAX_SUBMISSIONS_IN_MEMORY);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!focused.startsWith('hack:')) return undefined;
@@ -79,10 +87,10 @@ export default function LiveSubmissionsList({
                 {hackPoints(globalStandings?.contest.type || '', entry.hack.verdict) !== 0 && <span className="font-data text-[#ffe8a3]">{hackPoints(globalStandings?.contest.type || '', entry.hack.verdict) > 0 ? '+' : ''}{hackPoints(globalStandings?.contest.type || '', entry.hack.verdict)}</span>}
                 {entry.hack.creationTimeSeconds - (globalStandings?.contest.startTimeSeconds || 0) > (globalStandings?.contest.durationSeconds || 0) && <span className="text-[#91a3ba]">After contest</span>}
               </div> : <LiveSubmission
-                submission={entry.submission}
-                isNew={entry.position < newSubmissionsCount}
-                pulseTesting={!judgingIds?.has(entry.submission.id)}
-                userCount={globalStandings?.rows.length as number}
+                submission={entry.kind === 'judging' ? entry.judging : entry.submission}
+                displayedPlacement={entry.kind === 'judging' ? visibleSubmissions.get(entry.judging.id) : undefined}
+                isNew={entry.kind === 'submission' && entry.position < newSubmissionsCount}
+                userCount={globalStandings?.rows.length ?? 0}
                 userRank={userRank}
                 isGym={globalStandings?.contest.type === 'GYM'}
               />}

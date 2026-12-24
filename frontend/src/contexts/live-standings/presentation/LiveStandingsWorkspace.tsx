@@ -6,7 +6,6 @@ import FreezeControls from '@/src/shared/freeze/FreezeControls';
 import { MAX_SUBMISSIONS_IN_MEMORY } from '@/src/shared/config/contestTiming';
 import StandingsList from '@/components/standings/StandingsList';
 import LiveSubmissionsList from '@/components/LiveSubmissionsList';
-import SystemJudgingLane from './SystemJudgingLane';
 import { presentSystemJudging } from '../domain/systemJudging';
 import ContestRibbon from '@/src/shared/presentation/ContestRibbon';
 import type { Contest, Standings, Submission } from '@/src/shared/domain/contest';
@@ -78,7 +77,6 @@ export default function LiveStandingsWorkspace({
   const freeze = useFreeze(source, submissions, elapsed, isContestFinished, 'live', '', false, hacks, hacksIncomplete,
     { waitingForJudging, canOverride: ended });
   const judgingRows = presentSystemJudging(systemJudging, freeze.active ? freeze.cutoff : undefined, freeze.revealed);
-  const judgingIds = new Set(judgingRows.map(({ id }) => id));
   if (freeze.cutoff !== undefined && freeze.projection) {
     globalStandings = freeze.projection.standings as Standings;
     localStandings = freeze.projection.localStandings;
@@ -124,12 +122,11 @@ export default function LiveStandingsWorkspace({
           className={`${mobilePanel === 'submissions' ? 'flex' : 'hidden'} h-full min-h-0 w-full p-2 lg:flex lg:w-2/5 lg:p-3`}
         >
           <div className="broadcast-panel flex min-h-0 w-full flex-col overflow-hidden rounded-sm">
-            <SystemJudgingLane rows={judgingRows} userRank={userRank} />
             <LiveSubmissionsList
               globalStandings={globalStandings}
               newSubmissionsCount={newSubmissionsCount}
               submissions={submissions}
-              judgingIds={judgingIds}
+              judgingRows={judgingRows}
               isVisible={mobilePanel === 'submissions'}
               hacks={hacks}
               focused={freeze.focused}

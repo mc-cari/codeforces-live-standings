@@ -13,11 +13,12 @@ export default function LiveSubmission({
   displayedPlacement?: Pick<Submission, 'author' | 'numberOfProblems'> }) {
   const isSystemJudging = 'status' in submission;
   const placement = isSystemJudging ? displayedPlacement : submission;
-  const maskedStatus = isSystemJudging && submission.status !== 'progress'
-    ? (submission.status === 'hidden' ? 'Result hidden' : 'Judging') : undefined;
+  const isWaitingForJudgment = isSystemJudging && submission.status === 'judging';
   const verdict = 'verdict' in submission
     ? <Veredict veredict={submission.verdict} test={submission.passedTestCount} />
-    : <span className="flex h-full items-center justify-center px-1 text-xs text-[#91a3ba]">{maskedStatus}</span>;
+    : isWaitingForJudgment
+      ? <span className="flex h-full items-center justify-center px-1 text-xs text-[#91a3ba]">Judging</span>
+      : null;
   const submissionUrl = `https://codeforces.com/${isGym ? 'gym' : 'contest'}/${submission.contestId}`
     + `/submission/${submission.id}`;
   const problemUrl = `https://codeforces.com/${isGym ? 'gym' : 'contest'}/${submission.contestId}`
@@ -94,7 +95,7 @@ export default function LiveSubmission({
               {submission.problem.index}
             </a>
           </div>
-          <div className={maskedStatus ? 'min-w-16 text-center' : 'w-1/12 text-xl'}>
+          <div data-submission-verdict className={isWaitingForJudgment ? 'min-w-16 text-center' : 'w-1/12 text-xl'}>
             {verdict}
           </div>
         </>

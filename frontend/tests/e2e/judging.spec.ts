@@ -94,13 +94,16 @@ test('system judging exposes activity while masking post-cutoff progress and ver
   await expect(rows.nth(2)).toHaveAttribute('data-feed-key', 'submission:102');
   await expect(newestRow).toContainText(handle);
   await expect(newestRow).toContainText(problems[1].index);
-  await expect(newestRow).toContainText('Judging');
-  await expect(newestRow).not.toContainText('T19');
+  const newestVerdict = newestRow.locator('[data-submission-verdict]');
+  await expect(newestVerdict).toBeEmpty();
 
+  const settledResponse = page.waitForResponse(async (response) =>
+    new URL(response.url()).searchParams.get('method') === 'contest.status'
+    && (await response.json()).result.some((submission: { id: number; verdict: string }) =>
+      submission.id === hidden.id && submission.verdict === 'WRONG_ANSWER'));
   settled = true;
-  await expect(newestRow).toContainText('Result hidden', { timeout: 15_000 });
-  await expect(newestRow).not.toContainText('WA');
-  await expect(newestRow).not.toContainText('37');
+  await settledResponse;
+  await expect(newestVerdict).toBeEmpty();
   await page.getByRole('button', { name: 'Reveal anyway', exact: true }).click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(newestRow).toContainText('WA');

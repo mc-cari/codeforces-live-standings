@@ -94,23 +94,22 @@ for (const selected of ['Misha100896', 'fruwajacybyk']) {
   });
 }
 
-test('failed hack enrichment keeps replay available and Retry recovers known omissions without duplicates', async ({ page }) => {
-  let failed = true;
-  let partial = true;
-  await mock(page, () => partial ? fixture.hacks.slice(0, 1) : fixture.hacks, () => failed);
+test('replay recovers missing hack details automatically without exposing a Retry button', async ({ page }) => {
+  await page.clock.install();
+  let calls = 0;
+  await mock(page, () => calls === 2 ? fixture.hacks.slice(0, 1) : fixture.hacks, () => ++calls === 1);
   await page.goto(url + '&freezeMinutes=152&startTime=180');
   await expect(page.getByText(/Standings frozen/)).toBeVisible();
   await selectPanel(page, 'submissions');
-  await expect(page.getByText('Hack details may be incomplete')).toBeVisible();
   await expect(feed(page).locator('[data-hack-id]')).toHaveCount(0);
-  failed = false;
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(feed(page).locator('[data-hack-id]')).toHaveCount(1);
-  await expect(page.getByText('Hack details may be incomplete')).toBeVisible();
-  partial = false;
-  await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByText('Hack details may be incomplete')).toHaveCount(0);
-  await expect(feed(page).locator('[data-hack-id]')).toHaveCount(1); // remaining hacks stay hidden
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+  await page.clock.fastForward(30_000);
+  await expect(feed(page).locator('[data-hack-id]')).toHaveCount(1);
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => calls).toBe(3);
+  await page.clock.fastForward(60_000);
+  expect(calls).toBe(3);
   await page.getByRole('button', { name: 'Unfreeze now' }).click();
   await expect(feed(page).locator('[data-hack-id]')).toHaveCount(18);
   await selectPanel(page, 'standings');
@@ -133,7 +132,8 @@ test('live crossing the cutoff preserves observed official hack points when even
     return route.fulfill({ json: { status: 'OK', result: results[method || ''] || [] } });
   });
   await page.goto('/contests/566/standings?contestType=normal&handles=Misha100896&handles=fruwajacybyk&freezeMinutes=60');
-  await expect(page.getByText('Freezes at 01:00', { exact: true })).toBeVisible();
+  await expect(page.getByText('Standings frozen', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Unfreeze now' })).toHaveCount(0);
   await expect(score(page)).toHaveText('100');
   await page.clock.fastForward(12_000);
   await expect(page.getByText(/Standings frozen/)).toBeVisible();
@@ -176,7 +176,7 @@ test('live final hack retries are spaced 30 seconds apart and stop after coverag
   expect(calls).toBe(3);
 });
 
-test('post-contest hack is shown at the replay terminal position with an After contest label', async ({ page }) => {
+test('a hack submitted after the contest appears at the end of replay', async ({ page }) => {
   const later = { ...fixture.hacks[0], id: 999999,
     creationTimeSeconds: fixture.standings.contest.startTimeSeconds + fixture.standings.contest.durationSeconds + 100 };
   await mock(page, () => [...fixture.hacks, later]);
@@ -185,7 +185,7 @@ test('post-contest hack is shown at the replay terminal position with an After c
   await page.getByLabel('Replay timeline').fill('10799');
   await expect(page.locator('[data-hack-id="999999"]')).toHaveCount(0);
   await page.getByLabel('Replay timeline').fill('10800');
-  await expect(page.locator('[data-hack-id="999999"]')).toContainText('After contest');
+  await expect(page.locator('[data-hack-id="999999"]')).toContainText('Unsuccessful');
 });
 
 test('real CHALLENGED verdict stays CH during normal-speed playback across its submission time', async ({ page }) => {

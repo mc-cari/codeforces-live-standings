@@ -47,7 +47,7 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     if (!projection || !ready || !active) return;
     const target = nextPending(projection);
     setProgress({ ...current, started: true, revealed: target ? new Set([...current.revealed, target.key]) : current.revealed,
-      focused: target?.key || '', announcement: target ? `Revealed ${target.name}, ${target.hack ? 'hack on' : 'problem'} ${target.problem}.` : incomplete ? 'Waiting for hack details.' : 'Reveal complete.' });
+      focused: target?.key || '', announcement: target ? `Revealed ${target.name}, ${target.hack ? 'hack on' : 'problem'} ${target.problem}.` : incomplete ? '' : 'Reveal complete.' });
   }, [projection, ready, active, current, incomplete]);
   useEffect(() => {
     if (!current.auto || complete || !active || !ready || !projection || !nextPending(projection)) return;

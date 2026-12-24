@@ -8,9 +8,9 @@ import LiveSubmission from './LiveSubmission';
 import type { JudgingRow } from '@/src/contexts/live-standings/domain/systemJudging';
 
 export default function LiveSubmissionsList({
-  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], hacksIncomplete = false, retryHacks, hacksLoading = false, focused = '', isVisible = true, judgingRows = [],
+  submissions, newSubmissionsCount, globalStandings, userRank, hacks = [], focused = '', isVisible = true, judgingRows = [],
 } :
-{ hacks?: Hack[]; hacksIncomplete?: boolean; retryHacks?: () => void; hacksLoading?: boolean;
+{ hacks?: Hack[];
   judgingRows?: readonly JudgingRow[]; focused?: string; isVisible?: boolean; submissions : Submission[], newSubmissionsCount : number,
   globalStandings : Standings | undefined,
   userRank : Map<string, string> }) {
@@ -57,10 +57,6 @@ export default function LiveSubmissionsList({
       >
         LIVE SUBMISSIONS
       </div>
-      {hacksIncomplete && <div role="status" className="flex items-center justify-between gap-2 border-b border-[#25364d] px-3 py-2 text-sm text-[#ffe8a3]">
-        <span>Hack details may be incomplete</span>
-        {retryHacks && <button type="button" onClick={retryHacks} disabled={hacksLoading} className="min-h-11 px-2 underline focus-visible:outline-2">{hacksLoading ? 'Loading…' : 'Retry'}</button>}
-      </div>}
       <div ref={panel} className="flex flex-col-reverse overflow-y-auto scrollbar-hide flex-grow">
         <AnimatePresence initial={false}>
           {entries.map((entry) => (
@@ -85,7 +81,6 @@ export default function LiveSubmissionsList({
                 <span className="font-semibold">{entry.hack.problem.index}</span>
                 <span className="text-[#c8d8ea]">{entry.hack.verdict === 'HACK_SUCCESSFUL' ? 'Successful' : entry.hack.verdict === 'HACK_UNSUCCESSFUL' ? 'Unsuccessful' : entry.hack.verdict.replaceAll('_', ' ').toLowerCase()}</span>
                 {hackPoints(globalStandings?.contest.type || '', entry.hack.verdict) !== 0 && <span className="font-data text-[#ffe8a3]">{hackPoints(globalStandings?.contest.type || '', entry.hack.verdict) > 0 ? '+' : ''}{hackPoints(globalStandings?.contest.type || '', entry.hack.verdict)}</span>}
-                {entry.hack.creationTimeSeconds - (globalStandings?.contest.startTimeSeconds || 0) > (globalStandings?.contest.durationSeconds || 0) && <span className="text-[#91a3ba]">After contest</span>}
               </div> : <LiveSubmission
                 submission={entry.kind === 'judging' ? entry.judging : entry.submission}
                 displayedPlacement={entry.kind === 'judging' ? visibleSubmissions.get(entry.judging.id) : undefined}

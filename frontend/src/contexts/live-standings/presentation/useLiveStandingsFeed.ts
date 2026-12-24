@@ -25,8 +25,6 @@ type LiveStandingsFeedOptions = {
 export type LiveStandingsFeed = {
   hacks: Hack[];
   hacksIncomplete: boolean;
-  retryHacks: () => void;
-  hacksLoading: boolean;
   submissions: Submission[];
   systemJudging: readonly Submission[];
   newSubmissionsCount: number;
@@ -59,25 +57,9 @@ export const useLiveStandingsFeed = ({
     setHacksLoaded(false);
   }
   const [remoteHacksIncomplete, setRemoteHacksIncomplete] = useState(true);
-  const hackVersions = useRef({ clock: 0, byId: new Map<number, number>(), replacement: 0 });
-  const receiveHacks = useCallback((incoming: Hack[], replace = false, started?: number) => {
-    const versions = hackVersions.current;
-    if (started !== undefined && versions.replacement > started) return;
-    const eligible = started === undefined
-      ? incoming
-      : incoming.filter((hack) => (versions.byId.get(hack.id) ?? 0) <= started);
-    versions.clock += 1;
-    if (replace) {
-      versions.replacement = versions.clock;
-      versions.byId.clear();
-    }
-    eligible.forEach((hack) => versions.byId.set(hack.id, versions.clock));
-    setHacks((previous) => mergeHacks(replace ? [] : previous, eligible));
+  const receiveHacks = useCallback((incoming: Hack[], replace = false) => {
+    setHacks((previous) => mergeHacks(replace ? [] : previous, incoming));
   }, []);
-  useEffect(() => {
-    hackVersions.current = { clock: 0, byId: new Map(), replacement: 0 };
-  }, [hackSourceKey]);
-
   const lastHackFetch = useRef({ key: '', time: 0 });
   const finishedHackRetrySince = useRef<number | undefined>(undefined);
   const [judgingQueue, setJudgingQueue] = useState<{ key: string; entries: readonly Submission[] }>();
@@ -300,44 +282,9 @@ export const useLiveStandingsFeed = ({
     userHandles,
   ]);
 
-  const retryRequest = useRef<AbortController | undefined>(undefined);
-  const [manualCoverage, setManualCoverage] = useState<{ key: string; board: Standings }>();
-  const [retryingKey, setRetryingKey] = useState<string>();
-  useEffect(() => () => {
-    retryRequest.current?.abort();
-    retryRequest.current = undefined;
-  }, [hackSourceKey]);
-
-  const corroborated = manualCoverage?.key === hackSourceKey && manualCoverage.board === globalStandings;
   const hacksIncomplete = globalStandings?.contest.type === 'CF'
-    && ((useLiveBackend && remoteHacksIncomplete && !corroborated)
+    && ((useLiveBackend && remoteHacksIncomplete)
       || hackCoverageIncomplete(globalStandings, hacks, hacksLoaded));
-  const retryHacks = async () => {
-    if (!contestId || retryRequest.current) return;
-    const controller = new AbortController();
-    retryRequest.current = controller;
-    const started = hackVersions.current.clock;
-    setRetryingKey(hackSourceKey);
-    try {
-      const [official, incoming] = await Promise.all([
-        codeforcesLiveContestGateway.getStandings(contestId, controller.signal),
-        codeforcesLiveContestGateway.getHacks(contestId, controller.signal),
-      ]);
-      if (controller.signal.aborted) return;
-      receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)), false, started);
-      setHacksLoaded(true);
-      if (globalStandings && !hackCoverageIncomplete(official, incoming, true)) {
-        setManualCoverage({ key: hackSourceKey, board: globalStandings });
-      }
-
-    } catch {
-    } finally {
-      if (retryRequest.current === controller) {
-        retryRequest.current = undefined;
-        setRetryingKey(undefined);
-      }
-    }
-  };
 
   useEffect(() => { finishedHackRetrySince.current = undefined; }, [hackSourceKey]);
 
@@ -345,9 +292,12 @@ export const useLiveStandingsFeed = ({
     if (useLiveBackend || !contestId || !isContestReady || globalStandings?.contest.type !== 'CF' || (isContestFinished && !hacksIncomplete)) return;
     const controller = new AbortController();
     if (isContestFinished && finishedHackRetrySince.current === undefined) finishedHackRetrySince.current = Date.now();
+    let polling = false;
     const load = async () => {
+      if (polling) return;
       if (finishedHackRetrySince.current !== undefined && Date.now() - finishedHackRetrySince.current >= 600_000) return;
       if (lastHackFetch.current.key === hackSourceKey && Date.now() - lastHackFetch.current.time < 30_000) return;
+      polling = true;
       lastHackFetch.current = { key: hackSourceKey, time: Date.now() };
       const finalData = isContestFinished ? Promise.all([
         codeforcesLiveContestGateway.getStandings(contestId, controller.signal),
@@ -355,16 +305,16 @@ export const useLiveStandingsFeed = ({
       ]).then(([official, remote]) => {
         if (!controller.signal.aborted) applyProjection(official, remote, true);
       }).catch(() => {}) : Promise.resolve();
-      const started = hackVersions.current.clock;
       try {
         const incoming = await codeforcesLiveContestGateway.getHacks(contestId, controller.signal);
         if (controller.signal.aborted) return;
-        receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)), false, started);
+        receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)));
         setHacksLoaded(true);
       } catch {
         if (!controller.signal.aborted) setHacksLoaded(false);
       }
       await finalData;
+      polling = false;
     };
     const timer = window.setInterval(load, 30_000);
     void load();
@@ -383,8 +333,6 @@ export const useLiveStandingsFeed = ({
   return {
     hacks,
     hacksIncomplete,
-    retryHacks,
-    hacksLoading: retryingKey === hackSourceKey,
     submissions,
     systemJudging: judgingQueue?.key === hackSourceKey ? judgingQueue.entries : [],
     newSubmissionsCount,

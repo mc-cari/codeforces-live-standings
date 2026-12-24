@@ -18,8 +18,6 @@ type LiveStandingsWorkspaceProps = {
   contestType: string;
   hacks?: Hack[];
   hacksIncomplete?: boolean;
-  retryHacks?: () => void;
-  hacksLoading?: boolean;
   submissions: Submission[];
   systemJudging: readonly Submission[];
   newSubmissionsCount: number;
@@ -39,7 +37,7 @@ function describeLiveStatus(phase: string | undefined, waitingForJudging: boolea
   if (phase === 'SYSTEM_TEST') return 'System testing';
   if (waitingForJudging) return 'Waiting for judging';
   if (finished) return 'Contest finished';
-  return paused ? 'Synchronizing' : 'Connected';
+  return paused ? 'Synchronizing' : 'Live';
 }
 
 export default function LiveStandingsWorkspace({
@@ -50,8 +48,6 @@ export default function LiveStandingsWorkspace({
   systemJudging,
   hacks = [],
   hacksIncomplete = true,
-  retryHacks,
-  hacksLoading,
   newSubmissionsCount,
   localStandings,
   globalStandings,
@@ -130,9 +126,6 @@ export default function LiveStandingsWorkspace({
               isVisible={mobilePanel === 'submissions'}
               hacks={hacks}
               focused={freeze.focused}
-              hacksIncomplete={hacksIncomplete}
-              retryHacks={ended ? retryHacks : undefined}
-              hacksLoading={hacksLoading}
               userRank={userRank}
             />
           </div>

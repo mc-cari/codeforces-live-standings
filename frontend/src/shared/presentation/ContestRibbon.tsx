@@ -48,36 +48,35 @@ export default function ContestRibbon({
       Math.floor(now / 1_000) - contest.startTimeSeconds,
     )) : 0;
   const tone = {
-    live: 'bg-[#21c16b]',
-    paused: 'bg-[#f3b83f]',
-    judging: 'bg-[#65adff]',
-    finished: 'bg-[#91a3ba]',
+    live: mode === 'LIVE' ? 'text-[#9ee2bc]' : 'text-[#b6c9de]',
+    paused: 'text-[#f5d58a]',
+    judging: 'text-[#b6c9de]',
+    finished: 'text-[#b6c9de]',
   }[statusTone];
 
   return (
     <header className="border-b border-[#25364d] bg-[#07111f]" data-testid="contest-ribbon">
-      <div className="mx-auto flex min-h-16 max-w-[1600px] flex-wrap items-center gap-x-5 gap-y-2 px-3 py-2 sm:px-5">
-        <Link className="font-broadcast text-lg font-bold uppercase tracking-[0.08em]" href="/">
-          CF <span className="text-[#65adff]">Live Standings</span>
-        </Link>
-        <div className="hidden h-8 w-px bg-[#25364d] sm:block" />
-        <div className="min-w-0 grow">
-          <h1 className="text-xl font-semibold tracking-wide uppercase truncate font-broadcast sm:text-2xl">
+      <div className="mx-auto grid min-h-16 max-w-[1600px] items-center gap-x-5 gap-y-2 px-3 py-2 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0 md:flex md:items-center md:gap-4">
+          <Link className="shrink-0 font-broadcast text-sm font-bold uppercase tracking-[0.08em] md:text-lg" href="/">
+            CF <span className="text-[#65adff]">Live Standings</span>
+          </Link>
+          <h1 className="truncate font-broadcast text-xl font-semibold uppercase tracking-wide md:border-l md:border-[#25364d] md:pl-4 sm:text-2xl">
             {contest?.name || `Codeforces ${contestId}`}
           </h1>
         </div>
-        <div className="flex items-center gap-2 rounded-sm border border-[#25364d] bg-[#0d1b2a] px-3 py-2" role="status" aria-atomic="true">
-          <span className={`h-2 w-2 rounded-full ${tone} ${statusTone === 'live' ? 'motion-safe:animate-pulse' : ''}`} />
-          <div className={status ? undefined : 'flex items-center'}>
-            <p className="leading-none broadcast-label">{mode}</p>
-            {status && <p className="mt-1 text-xs font-semibold text-white">{status}</p>}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className={`text-sm font-semibold ${tone}`} role="status" aria-atomic="true">
+              {status || (mode === 'REPLAY' ? 'Replay' : 'Live')}
+            </span>
+            <span className="border-l border-[#35475d] pl-2 font-data text-base tabular-nums text-white">
+              <span className="sr-only">Contest time </span>
+              {clock || formatClock(elapsedSeconds)}
+            </span>
           </div>
+          <div className="ml-auto flex min-w-0 items-center">{controls || <ShareSetupButton />}</div>
         </div>
-        <div className="text-right min-w-28">
-          <p className="broadcast-label">Contest time</p>
-          <p className="text-lg text-white font-data">{clock || formatClock(elapsedSeconds)}</p>
-        </div>
-        <div className="flex min-w-0 items-center gap-2">{controls || <ShareSetupButton />}</div>
       </div>
     </header>
   );

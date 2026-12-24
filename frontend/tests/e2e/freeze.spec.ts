@@ -80,7 +80,8 @@ for (const mode of ['standings', 'replay'] as const) {
       await expect(page.getByText(/Standings frozen/)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Start reveal' })).toBeDisabled();
       await page.getByLabel('Replay timeline').fill('100');
-      await expect(page.getByText('Freezes at 01:00', { exact: true })).toBeVisible();
+      await expect(page.getByText('Standings frozen', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Unfreeze now' })).toHaveCount(0);
       await expect(page.getByLabel('1 pending submissions')).toHaveCount(0);
     }
   });

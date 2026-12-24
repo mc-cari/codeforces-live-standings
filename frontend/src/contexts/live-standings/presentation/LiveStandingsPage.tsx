@@ -60,8 +60,6 @@ export default function LiveStandingsPage() {
       newSubmissionsCount={feed.newSubmissionsCount}
       hacks={feed.hacks}
       hacksIncomplete={feed.hacksIncomplete}
-      retryHacks={feed.retryHacks}
-      hacksLoading={feed.hacksLoading}
       submissions={feed.submissions}
       systemJudging={feed.systemJudging}
       userRank={contest.userRank}

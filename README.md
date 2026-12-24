@@ -37,6 +37,7 @@ It has support for:
 The website works with old contests and live contests and also shows the practice submissions.
 
 ### Freeze, reveal, and share
+See the [Freeze and reveal ADR](docs/adr/0002-viewer-side-standings-freeze-and-reveal.md) for the design decisions and mockups.
 
 Enable **Freeze standings** during setup to hide results from the last chosen number of minutes.
 The cutoff is measured from contest start; submissions and hacks exactly at the cutoff are hidden too.
@@ -76,23 +77,21 @@ for other outcomes; ICPC contests receive no hack adjustment. These adjustments 
 the hacker. Defender scores come from their submissions' latest API verdicts, including
 `CHALLENGED`; replay does not invent an earlier accepted verdict or retain verdict history.
 See the [Codeforces scoring rules](https://codeforces.com/blog/entry/4088?locale=en).
+See the [hack events ADR](docs/adr/0001-hack-events-in-live-standings-and-replay.md) for the data sources and recovery behavior.
 
 Hacks use their creation time on the replay timeline. Events after the contest appear at its
-terminal position with an **After contest** label. Frozen hacks expose neither their rows nor
+terminal position. Frozen hacks expose neither their rows nor
 their score/rank effects until revealed. A live viewer present before the cutoff retains one
 in-memory official board as the freeze baseline, preserving observed points even when hack
 details are missing. Late arrivals and replays reconstruct from available timestamped records.
 Ordinary live standings, instant unfreeze, and completed reveals use authoritative totals.
 
-Hack loading is optional. **Hack details may be incomplete** remains visible during live contests,
-on fetch failure, or when hack counts disagree with official standings, including for viewers who selected only defenders.
 Codeforces [publishes full hack details only after some delay](https://codeforces.com/apiHelp/methods#contest.hacks).
-Direct live collection requests hacks separately from standings, at most every 30 seconds through
-the existing limiter. It retries missing final data for up to 10 minutes. Live and replay viewers
-can select **Retry** when details remain incomplete. The live-v3 path uses the converter’s hack feed.
-A frozen reveal with missing data retains its available projection until retry or unfreeze.
-Latest records merge by ID in memory across partial/failed responses. Hack tests and judge
-protocols are discarded, and database retention is unchanged.
+Direct live collection requests hacks separately from standings. Live polling and replay retry
+missing final details automatically, at most every 30 seconds for up to 10 minutes. The live-v3
+path uses the converter’s hack feed. A frozen reveal keeps the available projection until the
+records arrive or the viewer unfreezes. Latest records merge by ID across partial responses.
+Hack tests and judge protocols are discarded, and database retention is unchanged.
 
 [Codeforces blog post](https://codeforces.com/blog/entry/114892).
 

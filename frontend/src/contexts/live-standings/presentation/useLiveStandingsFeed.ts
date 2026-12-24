@@ -2,7 +2,7 @@ import { hasPendingContestJudging } from '@/src/shared/domain/judging';
 import { mergeHacks, selectsHack, hackCoverageIncomplete, type Hack } from '@/src/shared/domain/hacks';
 import { track } from '@/src/shared/telemetry/telemetry';
 import {
-  useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction,
+  useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction,
 } from 'react';
 import useInterval from '@/hooks/useInterval';
 import type { Contest, Standings, Submission } from '@/src/shared/domain/contest';
@@ -35,6 +35,7 @@ export type LiveStandingsFeed = {
   loadingStage: string;
   isPaused: boolean;
   isContestFinished: boolean;
+  officialPhase?: Contest['phase'];
   isUpdateStale: boolean;
 };
 
@@ -56,6 +57,25 @@ export const useLiveStandingsFeed = ({
     setHacksLoaded(false);
   }
   const [remoteHacksIncomplete, setRemoteHacksIncomplete] = useState(true);
+  const hackVersions = useRef({ clock: 0, byId: new Map<number, number>(), replacement: 0 });
+  const receiveHacks = useCallback((incoming: Hack[], replace = false, started?: number) => {
+    const versions = hackVersions.current;
+    if (started !== undefined && versions.replacement > started) return;
+    const eligible = started === undefined
+      ? incoming
+      : incoming.filter((hack) => (versions.byId.get(hack.id) ?? 0) <= started);
+    versions.clock += 1;
+    if (replace) {
+      versions.replacement = versions.clock;
+      versions.byId.clear();
+    }
+    eligible.forEach((hack) => versions.byId.set(hack.id, versions.clock));
+    setHacks((previous) => mergeHacks(replace ? [] : previous, eligible));
+  }, []);
+  useEffect(() => {
+    hackVersions.current = { clock: 0, byId: new Map(), replacement: 0 };
+  }, [hackSourceKey]);
+
   const lastHackFetch = useRef({ key: '', time: 0 });
   const finishedHackRetrySince = useRef<number | undefined>(undefined);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -67,6 +87,7 @@ export const useLiveStandingsFeed = ({
   const [isLoading, setIsLoading] = useState(true);
   const [loadingProgress, setLoadingProgress] = useState(LOADING_PROGRESS.initial);
   const [loadingStage, setLoadingStage] = useState('Preparing live standings...');
+  const [officialPhase, setOfficialPhase] = useState<Contest['phase']>();
   const [isContestFinished, setIsContestFinished] = useState(false);
   const [isUpdateStale, setIsUpdateStale] = useState(false);
   const hasLoadedInitialData = useRef(false);
@@ -94,6 +115,7 @@ export const useLiveStandingsFeed = ({
     setSubmissions(projection.submissions);
     setGlobalStandings(projection.standings);
     setLocalStandings(projection.localStandings);
+    setOfficialPhase(officialStandings.contest.phase);
     setIsContestFinished(projection.isFinished);
     setIsUpdateStale(false);
     if (updateContestInfo) setContestInfo(projection.standings.contest);
@@ -144,7 +166,7 @@ export const useLiveStandingsFeed = ({
         submissionsRequest,
       ]);
       if (controller.signal.aborted) return;
-      applyProjection(officialStandings, remoteSubmissions);
+      applyProjection(officialStandings, remoteSubmissions, true);
       if (isInitialLoad) completeInitialLoad();
     } catch {
       if (controller.signal.aborted) return;
@@ -195,7 +217,7 @@ export const useLiveStandingsFeed = ({
     streamedSubmissionsRef.current = [];
 
     const applySnapshot = (snapshot: LiveSnapshot) => {
-      setHacks(mergeHacks([], snapshot.hacks || []));
+      receiveHacks(snapshot.hacks || [], snapshot.hacksReplace === true);
       setHacksLoaded(snapshot.hacksIncomplete !== undefined);
       setRemoteHacksIncomplete(snapshot.hacksIncomplete ?? true);
       const snapshotSubmissions = snapshot.submissions;
@@ -206,7 +228,7 @@ export const useLiveStandingsFeed = ({
       completeInitialLoad();
     };
     const applyPatch = (patch: LivePatch) => {
-      setHacks((previous) => mergeHacks(previous, patch.hackUpserts || []));
+      receiveHacks(patch.hackUpserts || []);
       setHacksLoaded(patch.hacksIncomplete !== undefined);
       setRemoteHacksIncomplete(patch.hacksIncomplete ?? true);
       const current = new Map(streamedSubmissionsRef.current.map((submission) => [submission.id, submission]));
@@ -216,7 +238,10 @@ export const useLiveStandingsFeed = ({
       completeInitialLoad();
     };
     const handleState = (state: string, contest?: LiveSnapshot['contest']) => {
-      if (contest) setContestInfo(contest);
+      if (contest) {
+        setOfficialPhase(contest.phase);
+        setContestInfo(contest);
+      }
       if (state === 'stale') setIsUpdateStale(true);
       if (state === 'finished') setIsContestFinished(true);
     };
@@ -252,6 +277,7 @@ export const useLiveStandingsFeed = ({
     };
   }, [
     applyProjection,
+    receiveHacks,
     isContestReady,
     contestError,
     completeInitialLoad,
@@ -263,22 +289,22 @@ export const useLiveStandingsFeed = ({
   ]);
 
   const retryRequest = useRef<AbortController | undefined>(undefined);
-  const [manualHacks, setManualHacks] = useState<{ key: string; hacks: Hack[]; complete: boolean }>();
+  const [manualCoverage, setManualCoverage] = useState<{ key: string; board: Standings }>();
   const [retryingKey, setRetryingKey] = useState<string>();
   useEffect(() => () => {
     retryRequest.current?.abort();
     retryRequest.current = undefined;
   }, [hackSourceKey]);
 
-  const manualResult = manualHacks?.key === hackSourceKey ? manualHacks : undefined;
-  const visibleHacks = useMemo(() => manualResult ? mergeHacks(hacks, manualResult.hacks) : hacks, [hacks, manualResult]);
-  const hacksIncomplete = globalStandings?.contest.type === 'CF' && !manualResult?.complete
-    && ((useLiveBackend && remoteHacksIncomplete)
-      || hackCoverageIncomplete(globalStandings, visibleHacks, hacksLoaded));
+  const corroborated = manualCoverage?.key === hackSourceKey && manualCoverage.board === globalStandings;
+  const hacksIncomplete = globalStandings?.contest.type === 'CF'
+    && ((useLiveBackend && remoteHacksIncomplete && !corroborated)
+      || hackCoverageIncomplete(globalStandings, hacks, hacksLoaded));
   const retryHacks = async () => {
     if (!contestId || retryRequest.current) return;
     const controller = new AbortController();
     retryRequest.current = controller;
+    const started = hackVersions.current.clock;
     setRetryingKey(hackSourceKey);
     try {
       const [official, incoming] = await Promise.all([
@@ -286,11 +312,12 @@ export const useLiveStandingsFeed = ({
         codeforcesLiveContestGateway.getHacks(contestId, controller.signal),
       ]);
       if (controller.signal.aborted) return;
-      setManualHacks({
-        key: hackSourceKey,
-        hacks: incoming.filter((hack) => selectsHack(hack, userHandles)),
-        complete: !hackCoverageIncomplete(official, incoming, true),
-      });
+      receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)), false, started);
+      setHacksLoaded(true);
+      if (globalStandings && !hackCoverageIncomplete(official, incoming, true)) {
+        setManualCoverage({ key: hackSourceKey, board: globalStandings });
+      }
+
     } catch {
       // The incomplete indicator remains available for a subsequent retry.
     } finally {
@@ -320,7 +347,7 @@ export const useLiveStandingsFeed = ({
       try {
         const incoming = await codeforcesLiveContestGateway.getHacks(contestId, controller.signal);
         if (controller.signal.aborted) return;
-        setHacks((previous) => mergeHacks(previous, incoming.filter((hack) => selectsHack(hack, userHandles))));
+        receiveHacks(incoming.filter((hack) => selectsHack(hack, userHandles)));
         setHacksLoaded(true);
       } catch {
         if (!controller.signal.aborted) setHacksLoaded(false);
@@ -332,7 +359,7 @@ export const useLiveStandingsFeed = ({
     void load();
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [contestId, isContestReady, useLiveBackend, userHandles, isContestFinished,
-    hackSourceKey, hacksIncomplete, applyProjection, globalStandings?.contest.type]);
+    hackSourceKey, hacksIncomplete, applyProjection, receiveHacks, globalStandings?.contest.type]);
 
   const awaitingVerdicts = hasPendingContestJudging(submissions, globalStandings?.contest.durationSeconds || 0);
   useInterval(async () => {
@@ -343,7 +370,7 @@ export const useLiveStandingsFeed = ({
     : isContestFinished ? 30_000 : delay);
 
   return {
-    hacks: visibleHacks,
+    hacks,
     hacksIncomplete,
     retryHacks,
     hacksLoading: retryingKey === hackSourceKey,
@@ -356,6 +383,7 @@ export const useLiveStandingsFeed = ({
     loadingStage: contestError ?? loadingStage,
     isPaused,
     isContestFinished,
+    officialPhase,
     isUpdateStale,
   };
 };

@@ -94,6 +94,7 @@ export type Health = {
 };
 
 export type LiveSnapshot = {
+  hacksReplace?: boolean;
   hacks?: Hack[];
   hacksIncomplete?: boolean;
   revision: number;

@@ -1,7 +1,7 @@
 import { mergeHacks, sameParty, hackPoints, type Hack } from '../domain/hacks.ts';
 import type { ReplayStandings, ReplaySubmission } from '../../contexts/replay/domain/models.ts';
 import getName from '../domain/party.ts';
-import { addMissingParticipantRows } from '../domain/standings.ts';
+import { addMissingParticipantRows, observedWrongAttemptPenalty } from '../domain/standings.ts';
 import { MAX_SUBMISSIONS_IN_MEMORY } from '../config/contestTiming.ts';
 
 export const cellKey = (name: string, problem: string) => JSON.stringify([name, problem]);
@@ -30,6 +30,7 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
     pendingHacks.push(hack);
     return false;
   });
+  visibleHacks.sort((a, b) => a.creationTimeSeconds - b.creationTimeSeconds || a.id - b.id);
   pendingHacks.sort((a, b) => a.creationTimeSeconds - b.creationTimeSeconds || a.id - b.id);
   const visible = available.filter((event) => {
     const key = cellKey(getName(event.author), event.problem.index);
@@ -37,8 +38,12 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
     pending.set(key, (pending.get(key) || 0) + 1);
     return false;
   });
+  const penalty = standings.contest.type === 'ICPC' ? observedWrongAttemptPenalty(standings) : undefined;
   const reconstruct = (input: ReplaySubmission[]) => {
-    const projected = addMissingParticipantRows<ReplayStandings, ReplaySubmission>({ ...standings, rows: [] }, input, getName);
+    const source = { ...standings, rows: [],
+      ...(penalty === undefined ? {} : { icpcPenaltyRule: { minutes: penalty } }),
+    };
+    const projected = addMissingParticipantRows<ReplayStandings, ReplaySubmission>(source, input, getName);
     if (standings.contest.type === 'CF') {
       const official = new Map(standings.rows.map((row) => [getName(row.party), row]));
       for (const row of projected.rows) {
@@ -85,7 +90,10 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
             result.penalty += cell.penalty - original.penalty;
             result.problemResults[index] = cell;
           } else if (baselineActivity) {
-            const old = prior?.problemResults[index];
+            const captured = prior?.problemResults[index];
+            const baselineHasSolve = original.points > 0 && cell.points > 0 && original.bestSubmissionTimeSeconds > 0
+              && original.bestSubmissionTimeSeconds === cell.bestSubmissionTimeSeconds;
+            const old = baselineHasSolve ? original : captured;
             const points = cell.points - (old?.points ?? 0);
             const penalty = cell.penalty - (old?.penalty ?? 0);
             const attempts = cell.rejectedAttemptCount - (old?.rejectedAttemptCount ?? 0);
@@ -112,10 +120,10 @@ export function projectVisible(standings: ReplayStandings, events: ReplaySubmiss
           for (const hack of visibleHacks) {
             if (hack.creationTimeSeconds - standings.contest.startTimeSeconds >= cutoff || !sameParty(hack.hacker, row.party)) continue;
             let old = priorHacks.get(hack.id);
-            if (old === undefined && hack.verdict === 'HACK_SUCCESSFUL' && unknownWins > 0) {
+            if ((!old || old === 'TESTING') && hack.verdict === 'HACK_SUCCESSFUL' && unknownWins > 0) {
               unknownWins--;
               old = hack.verdict;
-            } else if (old === undefined && hack.verdict === 'HACK_UNSUCCESSFUL' && unknownLosses > 0) {
+            } else if ((!old || old === 'TESTING') && hack.verdict === 'HACK_UNSUCCESSFUL' && unknownLosses > 0) {
               unknownLosses--;
               old = hack.verdict;
             }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -204,7 +205,8 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 	}
 	submissions := make(map[int]domain.Submission)
 	hacks := make(map[int]domain.Hack)
-	for _, payload := range entities["submissions"] {
+	hackKeys := make(map[int]string)
+	for key, payload := range entities["submissions"] {
 		var item entity
 		_ = json.Unmarshal(payload, &item)
 		if raw := item.Live.Fields["codeforces.hack"]; raw != "" {
@@ -212,7 +214,12 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 			if err := json.Unmarshal([]byte(raw), &hack); err != nil {
 				return application.ContestUpdate{}, err
 			}
-			hacks[hack.ID] = hack
+			// Prefer the same source record at each watermark. The two
+			// sides can briefly carry different verdicts during a reload.
+			if previous, exists := hackKeys[hack.ID]; !exists || key < previous {
+				hackKeys[hack.ID] = key
+				hacks[hack.ID] = hack
+			}
 		}
 		raw := item.Live.Fields["codeforces.submission"]
 		if raw == "" {
@@ -250,5 +257,6 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 		}
 	}
 
+	sort.Slice(hackList, func(i, j int) bool { return hackList[i].ID < hackList[j].ID })
 	return application.ContestUpdate{Standings: standings, Submissions: submissions, Hacks: hackList, Entities: retained, Finished: finished}, nil
 }

@@ -372,6 +372,7 @@ export default function ReplayPage() {
       waitingForJudging: Boolean(finalStandings && elapsedSeconds >= finalStandings.contest.durationSeconds
         && (finalStandings.contest.phase !== 'FINISHED' || hasPendingContestJudging(events, finalStandings.contest.durationSeconds))),
       canOverride: Boolean(finalStandings && elapsedSeconds >= finalStandings.contest.durationSeconds),
+      unfreezeQuery: { startTime: String(elapsedSeconds / 60), playbackSpeed: String(speed), autoplay: String(isPlaying) },
     });
   const snapshot = freeze.cutoff !== undefined ? freeze.projection : replaySnapshot;
   const cinematicSubmissions = useMemo(() => {
@@ -413,7 +414,7 @@ export default function ReplayPage() {
         contestId={String(contestId || '')}
         mode="REPLAY"
         statusTone={isPlaying ? 'live' : 'paused'}
-        controls={<ShareSetupButton setupKey={JSON.stringify([router.asPath, elapsedSeconds, speed, isPlaying])} getUrl={() => {
+        controls={<ShareSetupButton setupKey={JSON.stringify([router.asPath, seekVersion, speed, isPlaying])} getUrl={() => {
           const url = new URL(window.location.href);
           url.searchParams.set('startTime', String(elapsedSeconds / 60));
           url.searchParams.set('playbackSpeed', String(speed));

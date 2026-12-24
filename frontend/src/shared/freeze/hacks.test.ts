@@ -150,3 +150,14 @@ test('late pre-cutoff hack verdicts update the baseline without counting earlier
   assert.equal(row.successfulHackCount, 2);
   assert.equal(row.unsuccessfulHackCount, 1);
 });
+
+test('a pending hack already counted by official standings is not added twice on settlement', () => {
+  const baseline = board();
+  baseline.rows[0].points = 100;
+  baseline.rows[0].successfulHackCount = 1;
+  const pending = hack(1, 200, 'TESTING');
+  const view = projectVisible(baseline, [], 7200, 3600, undefined, false, false, [hack(1, 200)],
+    baseline, { events: [], hacks: [pending] });
+  assert.equal(score(view), 100);
+  assert.equal(view.standings.rows[0].successfulHackCount, 1);
+});

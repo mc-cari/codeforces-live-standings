@@ -8,6 +8,7 @@ import (
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -209,8 +210,12 @@ func TestNormalizeDeduplicatesHackSidesWithoutChangingAuthoritativeScore(t *test
 	hack := `{"id":14,"creationTimeSeconds":100,"hacker":` + party +
 		`,"defender":{"members":[{"handle":"bob"}],"participantType":"CONTESTANT"},"problem":{"index":"A"},"verdict":"HACK_SUCCESSFUL"}`
 	for _, id := range []string{"hack-hacker", "hack-defender"} {
+		payload := hack
+		if id == "hack-hacker" {
+			payload = strings.Replace(hack, "HACK_SUCCESSFUL", "TESTING", 1)
+		}
 		applyEvent(entities, feedEvent{Type: "submissions", ID: id, Data: json.RawMessage(`{}`),
-			Live: extension{Fields: map[string]string{"codeforces.hack": hack}}})
+			Live: extension{Fields: map[string]string{"codeforces.hack": payload}}})
 	}
 	board := scoreboard{Live: extension{Fields: map[string]string{
 		"codeforces.standings": `{"contest":{"id":1,"type":"CF","phase":"CODING"},"problems":[]}`,

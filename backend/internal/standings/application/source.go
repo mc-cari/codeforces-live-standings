@@ -45,9 +45,11 @@ func (source pollingSource) run(ctx context.Context, session *Session) {
 		}
 	}
 	var hacks <-chan hackResult
+	var stopHacks context.CancelFunc
 	if contest.Type == "CF" {
 		hackCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		stopHacks = cancel
 		hacks = source.pollHacks(hackCtx, contest.ID)
 	}
 	if !session.poll(ctx, source.gateway) {
@@ -55,7 +57,16 @@ func (source pollingSource) run(ctx context.Context, session *Session) {
 	}
 	ticker := time.NewTicker(source.interval)
 	defer ticker.Stop()
+	var hackDeadline *time.Timer
+	defer func() {
+		if hackDeadline != nil {
+			hackDeadline.Stop()
+		}
+	}()
 	for {
+		if hacks != nil && hackDeadline == nil && !session.finishObserved.IsZero() {
+			hackDeadline = time.AfterFunc(time.Until(session.finishObserved.Add(finalHackRetryWindow)), stopHacks)
+		}
 		select {
 		case <-ticker.C:
 			if !session.poll(ctx, source.gateway) {

@@ -64,8 +64,6 @@ func New(store Store) *Metrics {
 		m.failures.WithLabelValues(mode)
 		m.loading.WithLabelValues(mode)
 	}
-	// Seed the known handler outcomes so dashboards show zero before the first
-	// request or error, while keeping the label set bounded.
 	for _, endpoint := range []struct {
 		route, method string
 		statuses      []string
@@ -89,8 +87,6 @@ func New(store Store) *Metrics {
 	return m
 }
 
-// ObserveSubmissionHistory records upstream quality independently of database
-// persistence or standings request failures. Missing IDs are counted per response.
 func (m *Metrics) ObserveSubmissionHistory(missing int) {
 	history := "consistent"
 	if missing > 0 {
@@ -100,7 +96,6 @@ func (m *Metrics) ObserveSubmissionHistory(missing int) {
 	m.submissionResponses.WithLabelValues(history).Inc()
 }
 
-// ObserveCodeforcesRequest bounds both label dimensions even for future callers.
 func (m *Metrics) ObserveCodeforcesRequest(method, outcome string, duration, wait time.Duration) {
 	switch method {
 	case "contest.status", "contest.standings", "contest.hacks", "contest.list":
@@ -157,7 +152,6 @@ func (m *Metrics) Ingest(token string) http.HandlerFunc {
 			http.Error(w, "invalid event", 400)
 			return
 		}
-		// Keep optional telemetry from building a queue on the shared SQLite pool.
 		select {
 		case m.ingesting <- struct{}{}:
 			defer func() { <-m.ingesting }()

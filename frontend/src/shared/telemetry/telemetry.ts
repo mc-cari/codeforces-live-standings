@@ -6,29 +6,31 @@ export type TelemetryEvent =
   | { kind: 'countdown_view'; mode: 'live' }
   | { kind: 'loading_failed'; mode: Mode };
 
-// Select only metric dimensions. Query strings, exceptions, handles and
-// credentials must never enter the wire payload.
 export async function deliver(
   event: TelemetryEvent,
   send: typeof fetch = fetch,
   sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
 ): Promise<void> {
   try {
-    const body = JSON.stringify({
+    const metricPayload = JSON.stringify({
       id: crypto.randomUUID(), kind: event.kind, mode: event.mode,
       ...(event.kind === 'view_displayed' ? { seconds: event.seconds } : {}),
     });
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const response = await send('/api/telemetry', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: metricPayload,
           keepalive: true, signal: AbortSignal.timeout(4000),
         });
         if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 429)) return;
-      } catch { /* best effort; reuse the receipt ID on retry */ }
+      } catch {
+        if (attempt === 2) return;
+      }
       if (attempt < 2) await sleep(250 * (2 ** attempt));
     }
-  } catch { /* telemetry must never affect the application */ }
+  } catch {
+    return;
+  }
 }
 
 export function track(event: TelemetryEvent): void {
@@ -45,7 +47,6 @@ export function pageMode(path: string): Mode | 'setup' | undefined {
   return undefined;
 }
 
-// One instance per navigation, independent of polling and SSE reconnections.
 export class ViewTracker {
   private started: number;
   private pausedAt: number | undefined;
@@ -73,8 +74,11 @@ export class ViewTracker {
   }
 }
 
-// Next resolves false or rejects when a navigation is canceled. Only a
-// committed destination completes a setup.
 export async function completeSetup(navigation: Promise<boolean>, mode: 'live' | 'replay', emit = track): Promise<void> {
-  try { if (await navigation) emit({ kind: 'setup_completed', mode }); } catch { /* canceled navigation */ }
+  try {
+    const navigationCommitted = await navigation;
+    if (navigationCommitted) emit({ kind: 'setup_completed', mode });
+  } catch {
+    return;
+  }
 }

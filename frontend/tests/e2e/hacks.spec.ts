@@ -37,7 +37,8 @@ test('contest 566: mixed replay feed changes scores at real hack timestamps and 
   await expect(score(page)).toHaveText('410');
   await expect(feed(page).locator('[data-hack-id="160429"]')).toContainText('+100');
   await selectPanel(page, 'submissions');
-  await page.waitForTimeout(500); // capture after the authored row movement has settled
+  const rowTransitionMs = 500;
+  await page.waitForTimeout(rowTransitionMs);
   await page.screenshot({ path: info.outputPath('real-hacks-feed.png'), fullPage: true });
   await timeline.fill('1000');
   await expect(feed(page).locator('[data-feed-key="submission:12277531"]')).toContainText('CH');
@@ -53,10 +54,9 @@ test('contest 566: freeze hides hack details and score effects; manual/automatic
   test.setTimeout(90_000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mock(page);
-  // Cutoff 1680 shows the first hack and hides all subsequent hacks.
   await page.goto(url + '&freezeMinutes=152&startTime=180');
   await expect(page.getByText(/Standings frozen/)).toBeVisible();
-  await expect(score(page)).toHaveText('360'); // cutoff 1680: only hack 160427 is visible
+  await expect(score(page)).toHaveText('360');
   await expect(feed(page).locator('[data-hack-id]')).toHaveCount(1);
   await expect(feed(page).locator('[data-hack-id="160429"]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Start reveal' }).click();
@@ -192,12 +192,10 @@ test('real CHALLENGED verdict stays CH during normal-speed playback across its s
   await mock(page);
   await page.goto(url + '&startTime=14.85');
   await expect(page.getByTestId('contest-ribbon')).toBeVisible();
-  // Submission 12277531 was created at 893s and its current verdict is CHALLENGED.
   const row = page.locator('[data-feed-key="submission:12277531"]');
   await expect(row).toHaveCount(0);
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(row).toHaveCount(1);
-  // Assert the first displayed verdict, before an artificial judging job could settle.
   await expect(row).toContainText('CH', { timeout: 200 });
   await page.waitForTimeout(500);
   await expect(row).toContainText('CH');

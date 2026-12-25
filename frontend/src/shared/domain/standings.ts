@@ -1,4 +1,3 @@
-// Reconstructs selected participants omitted by the official standings response.
 
 type Participant = {
   teamName?: string;

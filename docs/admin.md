@@ -28,15 +28,20 @@ Use the exact origin above (including hostname and port) for writes.
 
 ## Production inputs
 
+Cloudflare Tunnel routes requests to the admin listener. Cloudflare Access signs a token
+for each authorized request, and Go verifies it before serving the UI or accepting
+settings changes. The team domain identifies the issuer and public keys, the audience
+identifies this Access application, and the email identifies the allowed administrator.
+The origin is checked separately for settings writes.
+
 Set these only in the deployment environment or an untracked `.env`:
 
 | Input | Value |
 | --- | --- |
-| `ADMIN_ORIGIN` | Exact admin origin, e.g. `https://standings-admin.example.com`, without trailing slash |
+| `ADMIN_ORIGIN` | Exact admin origin, `https://codeforces-live-standings-admin.mccari.us` on the Raspberry Pi, without trailing slash |
 | `ADMIN_EMAIL` | Your single Google account email |
 | `CF_ACCESS_TEAM_DOMAIN` | `https://YOUR-TEAM.cloudflareaccess.com` |
 | `CF_ACCESS_AUDIENCE` | Application Audience (AUD) from the admin Access application |
-| `CLOUDFLARE_ADMIN_TUNNEL_TOKEN` | Dedicated admin tunnel token, separate from the public tunnel |
 | Google OAuth client | Client ID and secret configured in the Cloudflare Google identity provider |
 
 `ADMIN_LISTEN_ADDR` defaults to loopback locally and is `:8081` in Docker.
@@ -55,20 +60,23 @@ rotating public keys. Keys are fetched over HTTPS and cached by the OIDC library
    with no path restriction. Set session duration to **8 hours**, select only Google
    for login, and create one Allow policy whose Emails list contains only `ADMIN_EMAIL`.
    Do not add Bypass, Everyone, or domain-wide policies. Record the application's AUD.
-3. Create a separate remotely managed tunnel for admin access. Before publishing the
-   hostname route, enable **Protect with Access** and application token validation
-   on the tunnel route. Set the Access team and the application's AUD in its Access
-   origin settings. Route the admin hostname to `http://live-backend:8081`.
-   Keep the existing public hostname routed to `http://live-backend:8080`.
-4. Supply the deployment inputs, then start the admin tunnel profile:
+3. Add the admin hostname to the **existing Raspberry Pi tunnel**. Enable **Protect
+   with Access** on that route and set its team and application audience. Reuse the
+   current tunnel credentials.
+4. On the Pi, create the shared Docker network once, then start only the backend:
 
    ```sh
-   docker compose -f docker-compose.live.yml --profile admin up -d --build
+   docker network create cf-live-admin-ingress
+   docker compose -f docker-compose.live.yml -f docker-compose.admin.yml up -d --build live-backend
    ```
 
-The repository configures the tunnel connector; the Access application, Google
-provider, email policy, hostname, and remote tunnel route must be configured in your
-Cloudflare account. See [Cloudflare self-hosted apps](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)
+5. Attach the Pi's existing Traefik service to the external `cf-live-admin-ingress`
+   network in its Compose configuration. Add an admin hostname router with the
+   upstream `http://cf-live-admin:8081`. Use the same Traefik ingress for the new tunnel
+   route. The public standings route keeps its existing upstream.
+
+Port 8081 stays on Docker networks. Cloudflare Access, the tunnel route, and the
+Traefik router are deployment settings. See [Cloudflare self-hosted apps](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)
 and [JWT validation](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 
 ## Collection behavior
@@ -89,8 +97,7 @@ At most three sessions collect at once, shared with viewer activation. Eligible
 contests are attempted by start time, then ID; capacity waits and activation failures
 retry every 15 seconds while enabled. Existing sessions are never interrupted.
 A complete poll fetches both standings and submissions. Sessions collect with no
-viewers, retain accumulated history for late subscribers, and finish after two
-successful FINISHED polls. Restored sessions send their full history once warmed.
+viewers, retain accumulated history for late subscribers, and finish once final standings and judging settle and hack details arrive or their retry window expires. The polling provider requires at least two successful FINISHED polls. Restored sessions send their full history once warmed.
 
 The admin refreshes status every 15 seconds and keeps local unsaved settings intact.
 It shows per-session collection state, last successful poll, latest poll/activation

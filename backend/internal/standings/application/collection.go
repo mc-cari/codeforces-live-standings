@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sort"
 	"sync"
 	"time"
@@ -97,11 +98,13 @@ func (c *Collector) Update(ctx context.Context, settings CollectionSettings) err
 	defer c.opMu.Unlock()
 	settings.SelectedContestIDs = append([]int{}, settings.SelectedContestIDs...)
 	if err := c.store.SaveCollectionSettings(settings); err != nil {
+		slog.Error("collection settings save failed", "mode", settings.Mode, "selected_count", len(settings.SelectedContestIDs), "error", err)
 		return err
 	}
 	c.mu.Lock()
 	c.settings = settings
 	c.mu.Unlock()
+	slog.Info("collection settings saved", "mode", settings.Mode, "selected_count", len(settings.SelectedContestIDs))
 	if settings.Mode == "off" {
 		c.mu.Lock()
 		c.states = map[int]string{}
@@ -117,7 +120,6 @@ func (c *Collector) Update(ctx context.Context, settings CollectionSettings) err
 	return nil
 }
 
-// Refresh uses the same serialized discovery and reconciliation as the timer.
 func (c *Collector) Refresh(ctx context.Context) {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
@@ -145,6 +147,8 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 	c.mu.RLock()
 	stale := c.updated.IsZero() || c.now().Sub(c.updated) >= time.Minute
 	contests := append([]domain.Contest{}, c.contests...)
+	previousDiscoveryError := c.latestError
+	previousActivationErrors := c.activationErrors
 	c.mu.RUnlock()
 	if force || stale {
 		discovered, err := c.gateway.FetchContests(ctx)
@@ -152,6 +156,9 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 		if err != nil {
 			c.latestError = "Contest discovery failed: " + err.Error()
 			c.mu.Unlock()
+			if previousDiscoveryError == "" && ctx.Err() == nil {
+				slog.Warn("contest discovery unavailable", "mode", settings.Mode, "error", err)
+			}
 			return
 		}
 		contests = append([]domain.Contest{}, discovered...)
@@ -159,6 +166,9 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 		c.updated = c.now()
 		c.latestError = ""
 		c.mu.Unlock()
+		if previousDiscoveryError != "" {
+			slog.Info("contest discovery recovered", "contest_count", len(discovered))
+		}
 	}
 	sort.Slice(contests, func(i, j int) bool {
 		if contests[i].StartTimeSeconds != contests[j].StartTimeSeconds {
@@ -177,7 +187,7 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 		if settings.Mode == "off" || (settings.Mode == "selected" && !selected[contest.ID]) || !RunningPhase(contest.Phase) {
 			continue
 		}
-		_, _, err := c.manager.ActivateRunning(ctx, contest.ID)
+		session, created, err := c.manager.ActivateRunning(ctx, contest.ID)
 		if errors.Is(err, ErrCapacity) {
 			states[contest.ID] = "waiting"
 			waiting++
@@ -185,6 +195,11 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 			states[contest.ID] = "error"
 			activationErrors[contest.ID] = err.Error()
 			failures++
+			if previousActivationErrors[contest.ID] == "" && ctx.Err() == nil {
+				slog.Warn("automatic contest activation deferred", "contest_id", contest.ID, "phase", contest.Phase, "mode", settings.Mode, "error", err)
+			}
+		} else if created {
+			slog.Info("automatic contest collection started", "contest_id", contest.ID, "phase", session.Contest().Phase, "mode", settings.Mode)
 		}
 	}
 	c.mu.Lock()

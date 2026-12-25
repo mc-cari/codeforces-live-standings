@@ -29,7 +29,7 @@ func (source pollingSource) InitialUpdate(ctx context.Context, id int) (ContestU
 	if phase != "BEFORE" && phase != "CODING" && phase != "PENDING_SYSTEM_TEST" && phase != "SYSTEM_TEST" && !strings.EqualFold(phase, "FINISHED") {
 		return ContestUpdate{}, fmt.Errorf("contest is %s", phase)
 	}
-	update.Finished = false // Polling confirms completion across consecutive polls.
+	update.Finished = false
 	return update, nil
 }
 

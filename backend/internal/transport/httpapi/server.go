@@ -130,10 +130,6 @@ func (server *Server) activate(w http.ResponseWriter, r *http.Request, id int) {
 	if err != nil {
 		status := http.StatusBadGateway
 		if strings.HasPrefix(err.Error(), "contest is ") {
-			// A contest that is already finished or not yet eligible is a
-			// client/domain conflict, not an upstream gateway failure. Keeping
-			// it out of the 5xx range also prevents proxies from replacing the
-			// JSON error and its CORS headers with a generic 502 response.
 			status = http.StatusConflict
 		} else if strings.Contains(err.Error(), "capacity") {
 			status = http.StatusTooManyRequests
@@ -211,8 +207,8 @@ func decodeHandles(encoded string, max int) ([]string, error) {
 	if encoded == "" {
 		return nil, errors.New("handles are required")
 	}
-	// Allow up to 32 bytes per handle plus the separator.
-	if len(encoded) > base64.URLEncoding.EncodedLen(max*33) {
+	const maxHandleBytesWithSeparator = 33
+	if len(encoded) > base64.URLEncoding.EncodedLen(max*maxHandleBytesWithSeparator) {
 		return nil, errors.New("handles value too long")
 	}
 	decoded, err := base64.RawURLEncoding.DecodeString(encoded)

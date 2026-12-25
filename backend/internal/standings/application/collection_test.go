@@ -214,10 +214,10 @@ func TestConcurrentAutomaticAndViewerActivationShareSession(t *testing.T) {
 	if len(m.Sessions()) != 1 {
 		t.Fatal("duplicate sessions")
 	}
-	// One activation standings response and one initial session poll, at most.
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if len(g.activated) > 2 {
+	const initialLookupAndFirstPoll = 2
+	if len(g.activated) > initialLookupAndFirstPoll {
 		t.Fatalf("duplicate activation work: %v", g.activated)
 	}
 }

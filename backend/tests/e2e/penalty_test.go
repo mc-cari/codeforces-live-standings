@@ -98,7 +98,6 @@ func TestICPCPenaltyRetention(t *testing.T) {
 			if response.StatusCode != 200 {
 				t.Fatalf("activation HTTP %d", response.StatusCode)
 			}
-			// Only the unofficial guest is selected; inference needs the unfiltered official row.
 			request, _ = http.NewRequestWithContext(ctx, "GET", api.URL+"/v1/contests/100001/events?h=Z3Vlc3Q", nil)
 			response, err = http.DefaultClient.Do(request)
 			if err != nil {
@@ -147,7 +146,6 @@ func TestICPCPenaltyRetention(t *testing.T) {
 				}
 				response.Body.Close()
 				manager.Stop()
-				// Reactivation must prefer the persisted rule over conflicting API evidence.
 				restored := newManager(application.Config{MaxActiveContests: 3, PollInterval: time.Hour, RetentionPeriod: time.Hour})
 				defer restored.Stop()
 				if _, err := restored.ActivateContest(ctx, 100001); err != nil {

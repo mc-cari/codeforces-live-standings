@@ -22,8 +22,6 @@ type eventReceipt struct {
 	ReceivedAt int64  `gorm:"index;not null"`
 }
 
-// SaveEvent acknowledges only committed events, including ephemeral events whose
-// receipts prevent retry deliveries from duplicating in-memory observations.
 func (repository *Repository) SaveEvent(ctx context.Context, event telemetry.Event, now time.Time) (bool, error) {
 	if err := event.Validate(); err != nil {
 		return false, err

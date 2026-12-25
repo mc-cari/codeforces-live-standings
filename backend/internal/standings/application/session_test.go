@@ -97,12 +97,10 @@ func TestSubmissionHistoryOmissionsAndRecovery(t *testing.T) {
 		standingsErr error
 	}{
 		{ids: []int{101, 102}},
-		// Same response size, but the first submission has disappeared.
 		{ids: []int{102, 103}},
 		{ids: []int{102, 103}},
 		{err: errors.New("upstream unavailable")},
 		{ids: []int{}},
-		// Even when standings fails, a successful status response is observed.
 		{ids: []int{101, 102, 103}, standingsErr: errors.New("standings unavailable")},
 	} {
 		var submissions []domain.Submission

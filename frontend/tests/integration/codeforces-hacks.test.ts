@@ -10,6 +10,7 @@ const fixture = JSON.parse(readFileSync(new URL('../fixtures/codeforces-566-hack
 test('live Codeforces contest 566: replay hack scores match the current official standings', {
   skip: process.env.CF_LIVE_INTEGRATION !== '1', timeout: 120_000,
 }, async () => {
+  const minimumPublicApiRequestSpacingMs = 2100;
   const api = async <T>(method: string, parameters: Record<string, string>): Promise<T> => {
     const response = await fetch(`https://codeforces.com/api/${method}?${new URLSearchParams(parameters)}`, {
       signal: AbortSignal.timeout(30_000),
@@ -17,8 +18,7 @@ test('live Codeforces contest 566: replay hack scores match the current official
     assert.ok(response.ok, `${method}: HTTP ${response.status}`);
     const payload = await response.json() as { status: string; result: T; comment?: string };
     assert.equal(payload.status, 'OK', `${method}: ${payload.comment || 'API failure'}`);
-    // The public API allows only one request every two seconds.
-    await new Promise((resolve) => setTimeout(resolve, 2100));
+    await new Promise((resolve) => setTimeout(resolve, minimumPublicApiRequestSpacingMs));
     return payload.result;
   };
   const handles: string[] = fixture.source.handles;

@@ -97,4 +97,6 @@ await writeFile(
   new URL(`../public/demo/${contestId}-v1.json`, import.meta.url),
   JSON.stringify(snapshot),
 );
-console.log(`Wrote demo snapshot with ${snapshot.standings.rows.length} rows and ${submissions.length} submissions.`);
+console.info('Demo snapshot written.', {
+  contestId, participantCount: snapshot.standings.rows.length, submissionCount: submissions.length,
+});

@@ -17,7 +17,7 @@ func TestPenaltyRules(t *testing.T) {
 	for _, rows := range [][]RanklistRow{nil, {evidence(9)}, {evidence(7), evidence(9)}} {
 		next := Standings{Contest: gym, Rows: rows}
 		next.ResolveICPCPenalty(&first)
-		next.ResolveICPCPenalty(nil) // Projection must not relearn from the filtered/current response.
+		next.ResolveICPCPenalty(nil)
 		if next.WrongAttemptPenaltyMinutes() != 7 {
 			t.Fatal("lost learned rule", next)
 		}
@@ -44,7 +44,6 @@ func TestPenaltyRules(t *testing.T) {
 	if missing.ICPCPenaltyRule != nil {
 		t.Fatal("learned from missing timestamp")
 	}
-	// Row-level totals allow inference when per-problem penalty fields are absent.
 	row := evidence(7)
 	row.ProblemResults[0].RejectedAttemptCount = 2
 	row.Penalty = 17

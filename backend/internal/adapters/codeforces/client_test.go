@@ -138,8 +138,6 @@ func TestRequestTimingIncludesBodyAndSeparatesPacing(t *testing.T) {
 	if got.duration < 20*time.Millisecond {
 		t.Fatalf("body download not captured: %v", got.duration)
 	}
-	// The reported duration should match the actual HTTP phase, not include the
-	// earlier 80ms local wait. Allow scheduling/observer overhead after dispatch.
 	if got.duration > time.Since(started)+10*time.Millisecond {
 		t.Fatalf("local wait leaked into HTTP duration: %v", got.duration)
 	}

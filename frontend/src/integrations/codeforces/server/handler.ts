@@ -14,7 +14,7 @@ import type {
   CodeforcesSubmissionDto,
 } from '../contracts';
 import ExpiringCache from './expiringCache';
-import RequestCoordinator, { RequestQueueCapacityError } from './requestCoordinator';
+import RequestCoordinator, { CodeforcesRequestFailure, RequestQueueCapacityError, codeforcesErrorContext } from './requestCoordinator';
 import { getResponseCacheDuration, isSuccessfulCodeforcesResponse } from './responseCachePolicy';
 
 const DEFAULT_CODEFORCES_API_URL = 'https://codeforces.com/api/';
@@ -280,7 +280,9 @@ export const codeforcesApiHandler = async (req: NextApiRequest, res: NextApiResp
       res.status(503).json({ status: 'FAILED', comment: 'Codeforces request capacity is temporarily full' });
       return;
     }
-    console.error('Codeforces API handler failed.', { method, error });
+    if (!(error instanceof CodeforcesRequestFailure)) {
+      console.error('Codeforces API handler failed.', { method, ...codeforcesErrorContext(error) });
+    }
     res.status(502).json({ status: 'FAILED', comment: 'Unable to contact Codeforces' });
   }
 };

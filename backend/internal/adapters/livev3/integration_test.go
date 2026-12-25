@@ -209,8 +209,6 @@ func TestGoAPIWithLiveV3Engine(t *testing.T) {
 		t.Fatalf("score/rejudge transitions: %v", scores)
 	}
 	source.StopContest(1)
-	// Session owns restart, keeps the previous published state stale, and merges
-	// the fresh worker replay with entities retained by the Go session.
 	staleSeen := false
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {

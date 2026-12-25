@@ -1,0 +1,11 @@
+services:
+  live-backend:
+    networks:
+      admin-ingress:
+        aliases:
+          - cf-live-admin
+
+networks:
+  admin-ingress:
+    external: true
+    name: cf-live-admin-ingress

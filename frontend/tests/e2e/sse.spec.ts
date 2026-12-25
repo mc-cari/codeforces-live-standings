@@ -16,8 +16,6 @@ test('SSE reconnects preserve one displayed view and initial connection errors c
   let connections = 0;
   await page.route('**/v1/contests/1735/events?**', async (route) => {
     connections++;
-    // Closing the response triggers native EventSource reconnection. The first
-    // attempt fails before a snapshot; later attempts replay the snapshot.
     await route.fulfill({
       contentType: 'text/event-stream',
       body: connections === 1 ? 'retry: 100\n\n' : `retry: 100\nevent: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`,
@@ -113,7 +111,6 @@ data: ${JSON.stringify(patch)}
   await page.goto('/contests/566/standings?contestType=normal&handles=alpha&handles=beta&freezeMinutes=60');
   await expect(page.getByText(/Standings frozen/)).toBeVisible();
   await expect(page.locator('[data-hack-id]')).toHaveCount(0);
-  // This mock closes each stream response, so the latest connection is stale.
   await page.getByRole('button', { name: 'Reveal anyway' }).click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByText('Reveal complete', { exact: true })).toBeVisible();

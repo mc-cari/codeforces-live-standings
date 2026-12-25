@@ -89,7 +89,6 @@ func (r *Reporter) observeFields(contest int, kind string, fields []string, ids 
 	p.count, p.ids, p.last = 0, nil, now
 }
 
-// ObserveSubmissions compares only source fields needed by the compatibility projection.
 func (r *Reporter) ObserveSubmissions(standings domain.Standings, submissions []domain.Submission) {
 	contest := standings.Contest
 	handles := map[string]string{}
@@ -189,7 +188,6 @@ func differingPartyFields(a, b domain.Party) []string {
 	return fields
 }
 
-// ObserveHack audits hack records retained in the CLICS metadata extension.
 func (r *Reporter) ObserveHack(contest domain.Contest, id int, creationTime int64, hacker, defender domain.Party, standings domain.Standings) {
 	if creationTime < contest.StartTimeSeconds {
 		r.observe(contest.ID, "hack_before_contest_start", id)

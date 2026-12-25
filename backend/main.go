@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -96,7 +97,7 @@ func main() {
 	}
 	go func() {
 		if err := adminServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("admin listener failed", "error", err)
+			slog.Error("admin listener failed", "address", adminServer.Addr, "error", err)
 			stop()
 		}
 	}()
@@ -136,6 +137,11 @@ func main() {
 		Addr:    env("LISTEN_ADDR", defaultListen),
 		Handler: httpapi.NewServer(provider, httpapi.Config{Metrics: metrics, TelemetryToken: os.Getenv("TELEMETRY_TOKEN"), AllowedOrigins: splitCSV(env("ALLOWED_ORIGINS", os.Getenv("ALLOWED_ORIGIN"))), MaxHandles: 200, MaxStreams: maxStreams}),
 	}
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		slog.Error("live backend bind failed", "address", server.Addr, "error", err)
+		os.Exit(1)
+	}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -148,8 +154,8 @@ func main() {
 		_ = adminServer.Shutdown(shutdownCtx)
 	}()
 
-	slog.Info("live backend listening", "addr", server.Addr)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	slog.Info("live backend listening", "address", listener.Addr().String())
+	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		slog.Error("server stopped", "error", err)
 		os.Exit(1)
 	}

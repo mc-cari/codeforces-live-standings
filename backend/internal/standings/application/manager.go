@@ -214,7 +214,7 @@ func (manager *Manager) Cleanup(now time.Time) {
 	}
 	manager.mu.Unlock()
 	if manager.repository != nil {
-		_ = manager.repository.CleanupExpired(now.Add(-manager.config.RetentionPeriod)) // Retried on the next cleanup.
+		_ = manager.repository.CleanupExpired(now.Add(-manager.config.RetentionPeriod))
 	}
 }
 

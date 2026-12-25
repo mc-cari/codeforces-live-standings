@@ -23,15 +23,12 @@ type response struct {
 	Comment string          `json:"comment"`
 }
 
-// RequestObserver receives bounded API method/outcome names, never request URLs.
-// Duration covers HTTP transport, body reading, and decoding; wait is local pacing.
 type RequestObserver interface {
 	ObserveCodeforcesRequest(method, outcome string, duration, wait time.Duration)
 }
 
 type ClientOption func(*Client)
 
-// WithRequestObserver must be configured before the client starts serving calls.
 func WithRequestObserver(observer RequestObserver) ClientOption {
 	return func(client *Client) { client.observer = observer }
 }
@@ -98,7 +95,7 @@ func (client *Client) fetch(ctx context.Context, method string, contestID int, t
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, client.baseURL+method+"?"+query.Encode(), nil)
 	if err != nil {
-		return err
+		return withoutRequestURL(err)
 	}
 	request.Header.Set("User-Agent", "cf-live-desk/1.0")
 	started := time.Now()
@@ -111,7 +108,7 @@ func (client *Client) fetch(ctx context.Context, method string, contestID int, t
 	result, err := client.httpClient.Do(request)
 	if err != nil {
 		outcome = transportOutcome(err)
-		return err
+		return withoutRequestURL(err)
 	}
 	defer result.Body.Close()
 	body, err := io.ReadAll(result.Body)
@@ -141,6 +138,14 @@ func (client *Client) fetch(ctx context.Context, method string, contestID int, t
 	return nil
 }
 
+func withoutRequestURL(err error) error {
+	var requestError *url.Error
+	if errors.As(err, &requestError) {
+		return fmt.Errorf("%s request failed: %w", requestError.Op, requestError.Err)
+	}
+	return err
+}
+
 func transportOutcome(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "canceled"
@@ -152,7 +157,6 @@ func transportOutcome(err error) string {
 	return "transport_error"
 }
 
-// InitialUpdate initializes the application view before browsers subscribe.
 func (client *Client) InitialUpdate(ctx context.Context, id int) (application.ContestUpdate, error) {
 	standings, err := client.FetchStandings(ctx, id)
 	if err != nil {

@@ -136,7 +136,6 @@ test('does not duplicate a participant already present in official standings', (
   assert.equal(result.rows[0], officialStandings.rows[0]);
 });
 
-// Score, solve time, and rejected attempts observed in contest.standings.
 for (const [name, duration, seconds, maximum, wrong, expected] of [
   ['1137/sunset/A', 9000, 470, 500, 0, 489],
   ['1137/sunset/E', 9000, 4072, 2500, 1, 1914],

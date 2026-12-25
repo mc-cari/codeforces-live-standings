@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
+import { STANDINGS_ROW_TRANSITION } from '@/src/shared/presentation/standingsMotion';
 import { cellKey } from '@/src/shared/freeze/projection';
 import type { Standings } from '@/src/shared/domain/contest';
 import ProblemStatusEdu from '../ProblemStatusEdu';
@@ -12,9 +13,7 @@ import NormalPoints from './NormalPoints';
 import EducationalPoints from './EducationalPoints';
 
 const REVEAL_ROW_LEAD_SECONDS = 0.1;
-const ROW_MOVE_SECONDS = 0.44;
 const REVEAL_RANK_DELAY_SECONDS = 0.32;
-const ROW_MOVE_EASE = [0.16, 1, 0.3, 1] as const;
 
 function keepRevealRowInView(panel: HTMLElement, behavior: ScrollBehavior) {
   const row = panel.querySelector<HTMLElement>('[data-reveal-focus]');
@@ -49,7 +48,7 @@ export default function StandingsList({
       frame = window.requestAnimationFrame(() => keepRevealRowInView(scroller, 'instant'));
       if (!reduced) {
         follow = window.setTimeout(() => keepRevealRowInView(scroller, 'smooth'),
-          (REVEAL_ROW_LEAD_SECONDS + ROW_MOVE_SECONDS) * 1000);
+          (REVEAL_ROW_LEAD_SECONDS + STANDINGS_ROW_TRANSITION.duration) * 1000);
       }
     };
     followReveal();
@@ -81,7 +80,7 @@ export default function StandingsList({
           <motion.div
             layout={reduced ? false : 'position'}
             layoutDependency={rankOrder}
-            transition={{ layout: { duration: ROW_MOVE_SECONDS, delay: focused ? REVEAL_ROW_LEAD_SECONDS : 0, ease: ROW_MOVE_EASE } }}
+            transition={{ layout: { ...STANDINGS_ROW_TRANSITION, delay: focused ? REVEAL_ROW_LEAD_SECONDS : 0 } }}
             data-standings-row={getName(row.party)}
             data-reveal-focus={focusedParticipant === getName(row.party) ? '' : undefined}
             className={`relative flex h-12 w-full min-w-0 shrink-0 flex-row border-b border-gray-800/50 ${

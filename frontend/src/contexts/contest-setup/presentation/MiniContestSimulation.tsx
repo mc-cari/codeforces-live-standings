@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
+import { STANDINGS_ROW_TRANSITION } from '@/src/shared/presentation/standingsMotion';
 import type { Submission } from '@/src/shared/domain/contest';
 import LiveSubmission from '@/components/LiveSubmission';
 import {
@@ -112,7 +113,6 @@ export default function MiniContestSimulation({
   const [elapsed, setElapsed] = useState(0);
   const [isVisible, setIsVisible] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
-  const [isSetupUpdating, setIsSetupUpdating] = useState(false);
   const [participantSlots, setParticipantSlots] = useState<Map<string, number>>(new Map());
 
   const configuredHandles = useMemo(() => (handles || []).filter(Boolean).slice(0, 4), [handles]);
@@ -182,15 +182,6 @@ export default function MiniContestSimulation({
     return () => window.clearInterval(timer);
   }, [isVisible, reducedMotion]);
 
-  useEffect(() => {
-    const startTimer = window.setTimeout(() => setIsSetupUpdating(!reducedMotion), 0);
-    const endTimer = window.setTimeout(() => setIsSetupUpdating(false), 700);
-    return () => {
-      window.clearTimeout(startTimer);
-      window.clearTimeout(endTimer);
-    };
-  }, [displayContestName, previewParticipants, reducedMotion]);
-
   const visibleEvents = useMemo(() => {
     const visibleParticipantIndices = new Set(
       previewParticipants.map(({ participantIndex }) => participantIndex),
@@ -231,10 +222,7 @@ export default function MiniContestSimulation({
     second.points - first.points || first.penalty - second.penalty
   )), [previewParticipants, settledEvents]);
 
-  const recentEvents = visibleEvents.filter((event) => (
-    event.second <= elapsed
-      && elapsed - event.second < judgingDurationSeconds(previewSubmissionId(event))
-  ));
+  const rankOrder = JSON.stringify(rows.map(({ handle }) => handle));
   const latestEvent = [...visibleEvents].reverse().find((event) => event.second <= elapsed);
   const latestParticipant = latestEvent
     ? previewParticipants.find((participant) => participant.participantIndex === latestEvent.participantIndex)
@@ -290,7 +278,7 @@ export default function MiniContestSimulation({
       <header className="flex items-center justify-between border-b border-[#25364d] bg-[#081525] px-4 py-3">
         <div>
           <p className="broadcast-label">Live preview</p>
-          <h2 className={`font-broadcast text-xl font-semibold uppercase tracking-wide text-white ${isSetupUpdating ? 'motion-safe:animate-pulse' : ''}`}>
+          <h2 className="font-broadcast text-xl font-semibold uppercase tracking-wide text-white">
             {displayContestName}
           </h2>
         </div>
@@ -306,8 +294,11 @@ export default function MiniContestSimulation({
       </div>
       <div aria-live="polite">
         {rows.map((row, index) => (
-          <div
-            className={`grid grid-cols-[2rem_minmax(0,1fr)_3rem_3rem_repeat(4,minmax(1.75rem,2.25rem))] items-center border-b border-[#25364d]/70 px-2 py-2 text-center text-sm transition-all ${isSetupUpdating || (!reducedMotion && recentEvents.some((event) => event.participantIndex === row.participantIndex)) ? 'motion-safe:animate-pulse bg-[#0b2642]' : ''}`}
+          <motion.div
+            layout={reducedMotion ? false : 'position'}
+            layoutDependency={rankOrder}
+            transition={{ layout: STANDINGS_ROW_TRANSITION }}
+            className="grid grid-cols-[2rem_minmax(0,1fr)_3rem_3rem_repeat(4,minmax(1.75rem,2.25rem))] items-center border-b border-[#25364d]/70 bg-[#0d1b2a] px-2 py-2 text-center text-sm"
             key={row.handle}
           >
             <span className="font-data text-[#91a3ba]">{index + 1}</span>
@@ -319,47 +310,31 @@ export default function MiniContestSimulation({
               const stateClass = state.solvedAt
                 ? 'bg-[#21c16b] text-[#03170d]'
                 : state.attempts > 0 ? 'bg-[#eb5757] text-white' : 'bg-[#13243a] text-[#64758c]';
-              const hasRecentEvent = recentEvents.some((event) => (
-                event.participantIndex === row.participantIndex && event.problem === problem
-              ));
               return (
-                <span className={`mx-auto flex h-7 w-8 items-center justify-center rounded-sm font-data ${stateClass} ${hasRecentEvent && !reducedMotion ? 'motion-safe:animate-pulse ring-2 ring-[#9fc8ff]/70' : ''}`} key={problem}>
+                <span className={`mx-auto flex h-7 w-8 items-center justify-center rounded-sm font-data ${stateClass}`} key={problem}>
                   {state.solvedAt ? `+${state.attempts > 1 ? state.attempts - 1 : ''}`
                     : state.attempts > 0 ? `-${state.attempts}` : '·'}
                 </span>
               );
             })}
-          </div>
+          </motion.div>
         ))}
       </div>
 
       <div aria-live="polite" className="h-8 overflow-hidden bg-[#081525]">
-        <div className="relative h-full">
-          <AnimatePresence initial={false} mode="sync">
-            {displayedSubmission && (
-              <motion.div
-                animate={{ opacity: 1, y: 0 }}
-                className="absolute inset-x-0 top-0 h-8"
-                exit={{ opacity: 0, y: '-100%' }}
-                initial={{ opacity: 0, y: '100%' }}
-                key={displayedSubmission.id}
-                transition={{ duration: 0.36, ease: 'easeOut' }}
-              >
-                <LiveSubmission
-                  compact
-                  isGym={false}
-                  isNew={!reducedMotion && latestIsProcessing}
-                  submission={displayedSubmission}
-                  userCount={previewParticipants.length}
-                  userRank={new Map()}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-          {!displayedSubmission && (
-            <div className="flex h-full items-center px-4 text-xs text-[#64758c]">Waiting for the first submission…</div>
-          )}
-        </div>
+        {displayedSubmission ? (
+          <LiveSubmission
+            key={displayedSubmission.id}
+            compact
+            isGym={false}
+            isNew={false}
+            submission={displayedSubmission}
+            userCount={previewParticipants.length}
+            userRank={new Map()}
+          />
+        ) : (
+          <div className="flex h-full items-center px-4 text-xs text-[#64758c]">Waiting for the first submission…</div>
+        )}
       </div>
     </section>
   );

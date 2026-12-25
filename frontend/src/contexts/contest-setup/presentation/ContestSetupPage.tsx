@@ -1,6 +1,4 @@
 import { parseFreeze } from '@/src/shared/freeze/projection';
-import { formatFreezeTime } from '@/src/shared/freeze/FreezeControls';
-import ShareSetupButton from '@/src/shared/presentation/ShareSetupButton';
 import { completeSetup } from '@/src/shared/telemetry/telemetry';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
@@ -182,10 +180,7 @@ export default function ContestSetupPage() {
   return (
     <main className="min-h-screen text-[#f4f8ff]">
       <header className="border-b border-[#25364d] bg-[#07111f]/95">
-        <div className="flex items-center justify-between px-4 py-4 mx-auto max-w-7xl sm:px-6">
-          <Link className="font-broadcast text-xl font-bold uppercase tracking-[0.08em]" href="/">
-            CF <span className="text-[#65adff]">LIVE STANDINGS</span>
-          </Link>
+        <div className="mx-auto flex max-w-7xl items-center justify-end px-4 py-4 sm:px-6">
           <nav className="flex items-center gap-5 text-sm text-[#91a3ba]" aria-label="Primary navigation">
             <Link
               className="rounded-sm border border-[#2d8cff] px-3 py-2 font-semibold text-[#9fc8ff] transition-colors hover:bg-[#12315a] hover:text-white"
@@ -200,12 +195,11 @@ export default function ContestSetupPage() {
 
       <div className="px-4 py-8 mx-auto max-w-7xl sm:px-6 lg:py-12">
         <div className="max-w-3xl mb-8">
-          <h1 className="font-broadcast text-5xl font-bold uppercase leading-[0.92] tracking-tight sm:text-7xl">
-            Your setup.<br /><span className="text-[#65adff]">One live scoreboard.</span>
+          <h1 className="font-broadcast text-4xl font-bold uppercase leading-none tracking-tight sm:text-6xl">
+            CF <span className="text-[#65adff]">Live Standings</span>
           </h1>
-          <p className="mt-5 max-w-2xl text-base leading-7 text-[#aab8ca] sm:text-lg">
-            Pick a Codeforces contest, add the handles you want to track, and follow every solve,
-            penalty, and position change on a live broadcast or replay.
+          <p className="mt-3 max-w-xl text-base leading-7 text-[#aab8ca] sm:text-lg">
+            Pick a Codeforces contest, add the handles you want to watch, and follow every submission on a live broadcast or replay.
           </p>
         </div>
 
@@ -323,28 +317,26 @@ export default function ContestSetupPage() {
                 </div>
 
                 <div className="mt-6">
-                  <p className="broadcast-label">03 / Track</p>
+                  <p className="broadcast-label">03 / Watch</p>
                   <h3 className="text-2xl font-semibold uppercase font-broadcast">Launch</h3>
-                  <div className="my-4 border-y border-[#25364d] py-4">
-                    <label className="flex min-h-11 items-center gap-3 text-sm font-semibold">
-                      <input type="checkbox" className="h-4 w-4 accent-[#f3b83f]" checked={freezeEnabled} onChange={(event) => setFreezeEnabled(event.target.checked)} />
-                      Freeze standings
-                    </label>
-                    {freezeEnabled && <>
-                      <label className="flex flex-wrap items-center gap-2 text-sm" htmlFor="freeze-minutes">
-                        Freeze the last
-                        <input id="freeze-minutes" aria-label="Freeze minutes" aria-describedby="freeze-help" aria-invalid={Boolean(freeze.warning)} className="broadcast-input w-20 px-2 font-data" type="number" min="1" step="1" value={freezeMinutes} onChange={(event) => setFreezeMinutes(event.target.value)} />
-                        minutes
+                  <div className="my-3 border-y border-[#25364d] py-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3">
+                      <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+                        <input type="checkbox" className="h-4 w-4 accent-[#f3b83f]" checked={freezeEnabled} onChange={(event) => setFreezeEnabled(event.target.checked)} />
+                        Freeze standings
                       </label>
-                      <p id="freeze-help" className="mt-2 text-sm text-[#ffe8a3]">{freeze.warning ? 'Enter whole minutes greater than zero and shorter than the contest.' : `Freezes at ${formatFreezeTime(freeze.cutoff!)} from contest start.`}</p>
-                      <p className="mt-2 text-xs text-[#91a3ba]">Viewer presentation only. Source results remain available on Codeforces and in the browser.</p>
-                    </>}
+                      <label className="flex items-center gap-2 text-sm text-[#aab8ca]" htmlFor="freeze-minutes">
+                        Last
+                        <input id="freeze-minutes" aria-label="Freeze minutes" aria-describedby={freeze.warning ? 'freeze-help' : undefined} aria-invalid={Boolean(freeze.warning)} className="h-11 w-16 rounded-sm border border-[#25364d] bg-[#081525] px-2 font-data text-white focus-visible:outline-2 focus-visible:outline-[#65adff] disabled:text-[#91a3ba]" type="number" min="1" step="1" disabled={!freezeEnabled} value={freezeMinutes} onChange={(event) => setFreezeMinutes(event.target.value)} />
+                        min
+                      </label>
+                    </div>
+                    {freeze.warning && <p id="freeze-help" className="mt-1 text-sm text-[#ffe8a3]">Use whole minutes, from 1 to less than the contest length.</p>}
                   </div>
                   {configuration?.unsupportedReason && <p className="mb-2 text-sm text-[#f3b83f]">{configuration.unsupportedReason}</p>}
-                  <button className="w-full px-5 py-3 mt-2 rounded-sm broadcast-button" disabled={!configuration?.contestType || handles.length === 0 || Boolean(freeze.warning)} onClick={launch} type="button">
+                  <button className="w-full px-5 py-3 mt-2 rounded-sm broadcast-button" disabled={!canLaunch} onClick={launch} type="button">
                     {configuration?.actionLabel || 'Choose a contest'}
                   </button>
-                  <div className="mt-3"><ShareSetupButton href={setupHref} disabled={!canLaunch} /></div>
                 </div>
               </div>
             )}
@@ -356,7 +348,7 @@ export default function ContestSetupPage() {
               {[
                 ['Choose', 'Enter any Codeforces contest ID.'],
                 ['Setup', 'Add participants.'],
-                ['Track', 'Watch standings and submissions update.'],
+                ['Watch', 'See standings and submissions update.'],
               ].map(([title, copy], index) => (
                 <div className="bg-[#0d1b2a] p-3" key={title}>
                   <p className="font-data text-xs text-[#65adff]">0{index + 1}</p>

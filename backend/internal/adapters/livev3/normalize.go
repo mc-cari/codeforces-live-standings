@@ -58,7 +58,6 @@ type scoreboard struct {
 	Live  extension     `json:"x_live"`
 }
 
-// Entity envelopes retain native metadata alongside their standard CLICS value.
 type entity struct {
 	Data json.RawMessage `json:"data"`
 	Live extension       `json:"x_live"`
@@ -77,8 +76,6 @@ func applyEvent(entities map[string]map[string][]byte, event feedEvent) bool {
 		delete(entities[event.Type], id)
 		return existed
 	}
-	// An ordinary event following a metadata event must retain its metadata. The
-	// exporter can emit both a metadata change and a standard entity change.
 	live := event.Live
 	live.Instance = ""
 	live.Watermark = ""
@@ -189,9 +186,8 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 					points = *result.Score
 				}
 				wrong := result.Judged
-				// CF accepts earn decayed positive points, so the CLICS `solved`
-				// flag remains false even though this judged run was accepted.
-				if result.Solved || (native.Contest.Type == "CF" && points > 0) {
+				accepted := result.Solved || (native.Contest.Type == "CF" && points > 0)
+				if accepted {
 					wrong--
 				}
 				kind := "FINAL"
@@ -205,7 +201,7 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 	}
 	submissions := make(map[int]domain.Submission)
 	hacks := make(map[int]domain.Hack)
-	hackKeys := make(map[int]string)
+	preferredHackSourceKeys := make(map[int]string)
 	for key, payload := range entities["submissions"] {
 		var item entity
 		_ = json.Unmarshal(payload, &item)
@@ -214,10 +210,8 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 			if err := json.Unmarshal([]byte(raw), &hack); err != nil {
 				return application.ContestUpdate{}, err
 			}
-			// Prefer the same source record at each watermark. The two
-			// sides can briefly carry different verdicts during a reload.
-			if previous, exists := hackKeys[hack.ID]; !exists || key < previous {
-				hackKeys[hack.ID] = key
+			if previous, exists := preferredHackSourceKeys[hack.ID]; !exists || key < previous {
+				preferredHackSourceKeys[hack.ID] = key
 				hacks[hack.ID] = hack
 			}
 		}
@@ -231,7 +225,6 @@ func normalize(id int, entities map[string]map[string][]byte, board scoreboard) 
 		}
 		submissions[submission.ID] = submission
 	}
-	// The worker stages new events while the Go session retains this version.
 	retained := make(map[string]map[string][]byte, len(entities))
 	for resource, values := range entities {
 		retained[resource] = make(map[string][]byte, len(values))

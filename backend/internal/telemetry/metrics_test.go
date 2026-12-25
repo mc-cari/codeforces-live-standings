@@ -213,7 +213,6 @@ func TestIngestionAdmissionAndCancellation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("request cancellation did not reach store")
 	}
-	// The admission slot must be returned after cancellation.
 	ctx, cancel = context.WithCancel(context.Background())
 	cancel()
 	res = httptest.NewRecorder()
@@ -273,7 +272,6 @@ func TestSubmissionHistoryMetrics(t *testing.T) {
 			t.Fatalf("missing %s", line)
 		}
 	}
-	// Operational observations reset across process restarts, unlike usage totals.
 	res = httptest.NewRecorder()
 	telemetry.New(&blockingStore{}).Handler().ServeHTTP(res, httptest.NewRequest("GET", "/metrics", nil))
 	for _, line := range []string{

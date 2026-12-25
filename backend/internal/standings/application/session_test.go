@@ -97,12 +97,10 @@ func TestSubmissionHistoryOmissionsAndRecovery(t *testing.T) {
 		standingsErr error
 	}{
 		{ids: []int{101, 102}},
-		// Same response size, but the first submission has disappeared.
 		{ids: []int{102, 103}},
 		{ids: []int{102, 103}},
 		{err: errors.New("upstream unavailable")},
 		{ids: []int{}},
-		// Even when standings fails, a successful status response is observed.
 		{ids: []int{101, 102, 103}, standingsErr: errors.New("standings unavailable")},
 	} {
 		var submissions []domain.Submission
@@ -265,5 +263,41 @@ func TestFinishedContestKeepsPollingPendingJudging(t *testing.T) {
 	gateway.submissions[0].Verdict = "OK"
 	if session.poll(context.Background(), gateway) {
 		t.Fatal("collector did not finish after verdict settled")
+	}
+}
+
+type completionRepository struct {
+	memoryRepository
+	completions []bool
+}
+
+func (r *completionRepository) BumpRevision(_ int, _ string, finished bool, _ time.Time) (int64, error) {
+	r.completions = append(r.completions, finished)
+	return int64(len(r.completions)), nil
+}
+func TestCompletionPersistsOnlyAfterTwoSuccessfulFinishedPolls(t *testing.T) {
+	contest := domain.Contest{ID: 1, Phase: "FINISHED"}
+	repository := &completionRepository{memoryRepository: memoryRepository{submissions: map[int]domain.Submission{7: {ID: 7, Verdict: "OK", Author: domain.Party{Members: []domain.Member{{Handle: "tourist"}}}}}}}
+	gateway := staticGateway{standings: domain.Standings{Contest: contest}}
+	session := newSession(repository, nil, contest, nil, 0, repository.submissions, nil)
+	sub := session.Subscribe([]string{"tourist"})
+	defer session.Unsubscribe(sub)
+	if (<-sub.Events).Kind != "state" {
+		t.Fatal("restored session must begin warming")
+	}
+	if !session.poll(context.Background(), gateway) || repository.completions[0] {
+		t.Fatal("first finished poll must remain recoverable")
+	}
+	event := <-sub.Events
+	snapshot, ok := event.Payload.(Snapshot)
+	if !ok || len(snapshot.Submissions) != 1 {
+		t.Fatal("warming subscriber did not receive full retained history", event)
+	}
+	if session.poll(context.Background(), gateway) || !repository.completions[1] {
+		t.Fatal("second finished poll must complete collection")
+	}
+	state, poll, err := session.CollectionStatus()
+	if state != "finished" || poll.IsZero() || err != "" {
+		t.Fatal(state, poll, err)
 	}
 }

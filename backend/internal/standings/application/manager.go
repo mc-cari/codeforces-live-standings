@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -16,13 +17,14 @@ type Config struct {
 	MaxActiveContests         int
 }
 
+var ErrCapacity = errors.New("active contest capacity reached")
+
 type Manager struct {
 	repository Repository
 	source     sessionSource
 	config     Config
 	mu         sync.Mutex
 	sessions   map[int]*Session
-	activating int
 	pending    map[int]chan struct{}
 	life       context.Context
 	cancel     context.CancelFunc
@@ -69,6 +71,14 @@ func (manager *Manager) Restore(ctx context.Context) error {
 }
 
 func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, error) {
+	return manager.activate(ctx, id, false)
+}
+
+func (manager *Manager) ActivateRunning(ctx context.Context, id int) (*Session, bool, error) {
+	return manager.activate(ctx, id, true)
+}
+
+func (manager *Manager) activate(ctx context.Context, id int, runningOnly bool) (*Session, bool, error) {
 	manager.mu.Lock()
 	if manager.stopping {
 		manager.mu.Unlock()
@@ -82,31 +92,22 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 		case <-manager.life.Done():
 			return nil, false, context.Canceled
 		case <-pending:
-			return manager.Activate(ctx, id)
+			return manager.activate(ctx, id, runningOnly)
 		}
 	}
 	if session := manager.sessions[id]; session != nil {
 		manager.mu.Unlock()
 		return session, false, nil
 	}
-	active := manager.activating
-	for _, session := range manager.sessions {
-		finished, _ := session.Status()
-		if !finished {
-			active++
-		}
-	}
-	if active >= manager.config.MaxActiveContests {
+	if manager.occupiedSlotsLocked() >= manager.config.MaxActiveContests {
 		manager.mu.Unlock()
-		return nil, false, errors.New("active contest capacity reached")
+		return nil, false, ErrCapacity
 	}
-	manager.activating++
 	manager.pending[id] = make(chan struct{})
 	manager.activeWG.Add(1)
 	manager.mu.Unlock()
 	defer func() {
 		manager.mu.Lock()
-		manager.activating--
 		close(manager.pending[id])
 		delete(manager.pending, id)
 		manager.activeWG.Done()
@@ -127,6 +128,9 @@ func (manager *Manager) Activate(ctx context.Context, id int) (*Session, bool, e
 		return nil, false, err
 	}
 	standings := initial.Standings
+	if runningOnly && !RunningPhase(standings.Contest.Phase) {
+		return nil, false, fmt.Errorf("contest is %s", standings.Contest.Phase)
+	}
 	stored := initial.Submissions
 	if manager.repository != nil {
 		if err := manager.repository.SaveContest(standings.Contest, time.Now()); err != nil {
@@ -189,6 +193,26 @@ func (manager *Manager) Get(id int) *Session {
 	return manager.sessions[id]
 }
 
+func (manager *Manager) occupiedSlots() int {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	return manager.occupiedSlotsLocked()
+}
+
+func (manager *Manager) occupiedSlotsLocked() int {
+	occupied := len(manager.pending)
+	for id, session := range manager.sessions {
+		if manager.pending[id] != nil {
+			continue
+		}
+		finished, _ := session.Status()
+		if !finished {
+			occupied++
+		}
+	}
+	return occupied
+}
+
 func (manager *Manager) Cleanup(now time.Time) {
 	manager.mu.Lock()
 	for id, session := range manager.sessions {
@@ -200,7 +224,7 @@ func (manager *Manager) Cleanup(now time.Time) {
 	}
 	manager.mu.Unlock()
 	if manager.repository != nil {
-		_ = manager.repository.CleanupExpired(now.Add(-manager.config.RetentionPeriod)) // Retried on the next cleanup.
+		_ = manager.repository.CleanupExpired(now.Add(-manager.config.RetentionPeriod))
 	}
 }
 
@@ -235,4 +259,22 @@ func (manager *Manager) Stop() {
 	for _, session := range sessions {
 		<-session.Stopped()
 	}
+}
+
+func RunningPhase(phase string) bool {
+	switch phase {
+	case "CODING", "PENDING_SYSTEM_TEST", "SYSTEM_TEST":
+		return true
+	}
+	return false
+}
+
+func (manager *Manager) Sessions() []*Session {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	result := make([]*Session, 0, len(manager.sessions))
+	for _, session := range manager.sessions {
+		result = append(result, session)
+	}
+	return result
 }

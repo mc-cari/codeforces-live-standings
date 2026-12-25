@@ -51,8 +51,6 @@ def main():
             config = pathlib.Path(directory)
             config.chmod(0o755)
             (config / "prometheus.yml").write_text("global:\n  scrape_interval: 15s\nscrape_configs: []\n")
-            # Exercise the exact committed scrape component with a test receiver
-            # using the same component label as the production Alloy config.
             (config / "config.alloy").write_text((root / "usage.alloy").read_text() + f'''
 prometheus.remote_write "grafana_cloud" {{
   endpoint {{ url = "http://{receiver}:9090/api/v1/write" }}
@@ -109,8 +107,6 @@ prometheus.remote_write "grafana_cloud" {{
             docker("restart", backend)
             app = host(backend, "8080")
             eventually(lambda: request(app + "/healthz"))
-            # Read the restarted exporter directly: Prometheus may still have
-            # pre-restart samples, and reposts could hide a lost database.
             retained = docker("run", "--rm", "--network", f"container:{backend}",
                               "busybox:1.37", "wget", "-qO-", "http://127.0.0.1:9090/metrics")
             assert 'cf_usage_page_views_total{mode="live"} 1' in retained.splitlines(), retained
@@ -122,8 +118,6 @@ prometheus.remote_write "grafana_cloud" {{
                 for target in panel["targets"]:
                     expr = target["expr"].replace("$__range", "10m").replace("$__rate_interval", "1m")
                     result = query(expr)
-                    # Lifetime counters and gauges exist even when their values are zero.
-                    # Rate/increase queries need multiple samples, so may be empty.
                     if panel["id"] in (1, 2, 3, 4, 13, 14):
                         assert result, f"No series for panel {panel['id']}: {expr}"
             assert json.loads(docker("inspect", backend))[0]["NetworkSettings"]["Ports"].get("9090/tcp") is None

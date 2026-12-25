@@ -71,7 +71,6 @@ func canonicalScores(rows []domain.RanklistRow) []score {
 	return result
 }
 
-// Real API scores are the oracle; both providers must reach them through HTTP/SSE.
 func TestSnapshotScoringAgreement(t *testing.T) {
 	binary := os.Getenv("LIVE_V3_TEST_BINARY")
 	if binary == "" {
@@ -228,7 +227,6 @@ func TestSnapshotScoringAgreement(t *testing.T) {
 					if response.StatusCode != 200 {
 						t.Fatalf("activation HTTP %d", response.StatusCode)
 					}
-					// Reverse and uppercase selection to exercise filtering and canonical ranking.
 					selection := []string{}
 					for i := len(handles) - 1; i >= 0; i-- {
 						selection = append(selection, strings.ToUpper(handles[i]))
@@ -258,8 +256,6 @@ func TestSnapshotScoringAgreement(t *testing.T) {
 						if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &snapshot); err != nil {
 							t.Fatal(err)
 						}
-						// Wait for ingestion using each engine's current eligibility rules,
-						// then assert the same full oracle. Unsupported parties fail promptly.
 						ingestedCount := 0
 						for _, submission := range f.Submissions.Result {
 							typ := submission.Author.ParticipantType

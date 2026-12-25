@@ -3,20 +3,26 @@ on:
   pull_request:
     paths:
       - 'backend/**'
+      - 'admin/**'
       - 'frontend/**'
       - 'vendor/live-v3'
       - '.gitmodules'
       - 'docker-compose.live-v3.yml'
+      - 'docker-compose.live.yml'
+      - 'docker-compose.admin.yml'
       - '.dockerignore'
       - '.github/workflows/live-v3.yml'
   push:
     branches: [master]
     paths:
       - 'backend/**'
+      - 'admin/**'
       - 'frontend/**'
       - 'vendor/live-v3'
       - '.gitmodules'
       - 'docker-compose.live-v3.yml'
+      - 'docker-compose.live.yml'
+      - 'docker-compose.admin.yml'
       - '.github/workflows/live-v3.yml'
       - '.dockerignore'
 permissions:
@@ -73,7 +79,8 @@ jobs:
           python3 ../backend/tests/e2e/serve_fixture.py --port 18082 &
           fixture_pid=$!
           LISTEN_ADDR=127.0.0.1:18081 METRICS_LISTEN_ADDR=127.0.0.1:19091 DATA_DIR="$RUNNER_TEMP/live-go-browser" \
-            ALLOWED_ORIGINS=http://127.0.0.1:3001 CF_API_BASE_URL=http://127.0.0.1:18082/api/ /tmp/live-go &
+            STANDINGS_SOURCE=codeforces ALLOWED_ORIGINS=http://127.0.0.1:3001 \
+            CF_API_BASE_URL=http://127.0.0.1:18082/api/ /tmp/live-go &
           backend_pid=$!
           trap 'kill "$fixture_pid" "$backend_pid" 2>/dev/null || true' EXIT
           curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18081/healthz
@@ -82,9 +89,13 @@ jobs:
         working-directory: frontend
         run: pnpm exec playwright test tests/e2e/freeze.spec.ts tests/e2e/hacks.spec.ts tests/e2e/judging.spec.ts
       - name: Validate Compose configuration
-        run: docker compose -f docker-compose.live-v3.yml config --quiet
+        run: |
+          docker compose -f docker-compose.live-v3.yml config --quiet
+          docker compose -f docker-compose.live.yml -f docker-compose.admin.yml config --quiet
       - name: Build combined deployment image
-        run: docker build -f backend/Dockerfile.live-v3 -t live-v3-backend:test .
+        run: docker build -f backend/Dockerfile -t live-v3-backend:test .
+      - name: Smoke test admin and listener isolation
+        run: python3 admin/scripts/smoke-image.py live-v3-backend:test
       - name: Smoke test combined deployment
         run: |
           python3 backend/tests/e2e/serve_fixture.py --port 18082 &

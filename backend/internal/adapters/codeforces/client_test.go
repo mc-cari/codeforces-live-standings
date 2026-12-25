@@ -138,8 +138,6 @@ func TestRequestTimingIncludesBodyAndSeparatesPacing(t *testing.T) {
 	if got.duration < 20*time.Millisecond {
 		t.Fatalf("body download not captured: %v", got.duration)
 	}
-	// The reported duration should match the actual HTTP phase, not include the
-	// earlier 80ms local wait. Allow scheduling/observer overhead after dispatch.
 	if got.duration > time.Since(started)+10*time.Millisecond {
 		t.Fatalf("local wait leaked into HTTP duration: %v", got.duration)
 	}
@@ -199,5 +197,33 @@ func TestFetchHacksDiscardsTestAndJudgeProtocols(t *testing.T) {
 	}
 	if strings.Contains(string(body), "private test") || strings.Contains(string(body), "judgeProtocol") {
 		t.Fatal("hack test details retained")
+	}
+}
+
+func TestPublicDiscoverySharesPacingWithSessionRequests(t *testing.T) {
+	var calls []time.Time
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, time.Now())
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/contest.list" {
+			if r.URL.Query().Get("gym") != "false" || r.URL.Query().Has("contestId") {
+				t.Error("discovery must request non-Gym public contests")
+			}
+			io.WriteString(w, `{"status":"OK","result":[{"id":42,"phase":"CODING"}]}`)
+		} else {
+			io.WriteString(w, `{"status":"OK","result":[]}`)
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL+"/", server.Client(), 30*time.Millisecond)
+	contests, err := client.FetchContests(context.Background())
+	if err != nil || len(contests) != 1 || contests[0].ID != 42 {
+		t.Fatal(contests, err)
+	}
+	if _, err := client.FetchSubmissions(context.Background(), 42); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[1].Sub(calls[0]) < 20*time.Millisecond {
+		t.Fatal("discovery bypassed the shared limiter")
 	}
 }

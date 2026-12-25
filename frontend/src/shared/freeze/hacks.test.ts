@@ -95,7 +95,7 @@ test('observed official freeze baseline preserves unavailable hack points until 
   assert.equal(score(frozen), 100);
   assert.equal(frozen.hacks.length, 0);
   const after = projectVisible(latest, [], 7200, 3600, new Set([hackKey(2)]), false, false, events, baseline);
-  assert.equal(score(after), 50); // pre-cutoff +100 was already in the baseline
+  assert.equal(score(after), 50);
   assert.equal(score(projectVisible(latest, [], 7200, undefined, undefined, true, false, events)), 150);
 });
 

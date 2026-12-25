@@ -48,8 +48,6 @@ def capture_participants(cid, standings, status):
         if len(party["members"]) == 1 and 0 <= run["relativeTimeSeconds"] <= duration:
             groups[(party["members"][0]["handle"], party["participantType"])].append(run)
     official = json.loads((ROOT / f"{cid}.json").read_text())
-    # Use a control without wrong attempts on solved problems, isolating these
-    # cases from the educational penalty discrepancy tested in the official fixture.
     def clean_control(row):
         handle = row["party"]["members"][0]["handle"]
         runs = [r for r in official["submissions"]["result"] if r["author"]["members"][0]["handle"] == handle]
@@ -62,7 +60,6 @@ def capture_participants(cid, standings, status):
         candidates = [runs for (handle, typ), runs in groups.items()
                       if typ == kind and len(runs) == 1 and runs[0].get("verdict") == "OK"]
         if not candidates and kind == "OUT_OF_COMPETITION" and cid == 1739:
-            # This API snapshot contains only skipped submissions for unofficial parties.
             candidates = [runs for (handle, typ), runs in groups.items()
                           if typ == kind and len(runs) == 1 and runs[0].get("verdict") == "SKIPPED"]
         assert candidates, (cid, kind)
@@ -149,8 +146,6 @@ def main():
     CACHE_DIR = args.cache_dir
     for cid in args.contests:
         standings = fetch("contest.standings", cid)
-        # Only participant-type cases need the bulk history. New official cases
-        # fetch each selected handle, avoiding hundreds of MB of unrelated runs.
         bulk_cached = CACHE_DIR and (CACHE_DIR / f"{cid}-contest.status.json").exists()
         status = fetch("contest.status", cid) if cid in [1735, 1739] or bulk_cached else None
         capture_official(cid, standings, status)

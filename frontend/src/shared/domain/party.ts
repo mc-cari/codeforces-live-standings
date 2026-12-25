@@ -1,4 +1,3 @@
-// The display identity is shared by standings and replay projections.
 export type PartyNameSource = {
   participantType: string;
   teamId?: number;

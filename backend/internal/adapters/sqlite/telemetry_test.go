@@ -138,7 +138,6 @@ func TestCanceledUsageWriteLeavesNoReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Occupy the only connection so SaveEvent must wait for the pool.
 	connection, err := db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +173,6 @@ func TestCanceledUsageWriteLeavesNoReceipt(t *testing.T) {
 	if err := connection.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// A retry with the same ID must still insert and increment once.
 	inserted, err := repository.SaveEvent(context.Background(), event, time.Now())
 	if err != nil || !inserted {
 		t.Fatalf("retry failed: %v %v", inserted, err)

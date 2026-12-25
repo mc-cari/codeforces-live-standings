@@ -9,7 +9,6 @@ export type Hack = {
   verdict: string;
 };
 
-// Keep only public event metadata; never retain tests or judge protocols.
 export const sanitizeHack = (hack: Hack): Hack => ({
   id: hack.id, creationTimeSeconds: hack.creationTimeSeconds,
   hacker: { members: hack.hacker.members.map(({ handle }) => ({ handle })),

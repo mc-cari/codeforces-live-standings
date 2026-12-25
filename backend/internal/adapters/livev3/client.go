@@ -1,4 +1,3 @@
-// Package livev3 adapts the standard CDS converter CLICS API to application views.
 package livev3
 
 import (
@@ -195,7 +194,6 @@ func (c *Client) convert(ctx context.Context, id int, retained map[string]map[st
 	if err = os.WriteFile(filepath.Join(dir, "settings.json"), data, 0600); err != nil {
 		return err
 	}
-	// The converter accepts Ktor's host setting; only Go can reach this worker.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -285,7 +283,7 @@ func (c *Client) consume(ctx context.Context, id int, base string, retained map[
 		}
 		fail <- err
 	}()
-	entities := stageFreshTeamEntities(retained)
+	entities := stageReplayWithoutPreviousTeams(retained)
 	changed := make(map[string]map[string]struct{})
 	currentToken := ""
 	lastBoard := time.Time{}
@@ -323,10 +321,8 @@ func (c *Client) consume(ctx context.Context, id int, base string, retained map[
 		if currentToken == board.Live.Watermark {
 			continue
 		}
-		// Do not consume beyond this scoreboard's watermark. Later events stay staged
-		// in the bounded reader channel until a matching calculated scoreboard arrives.
 		waitCtx, cancelWait := context.WithTimeout(ctx, c.config.ReadyTimeout)
-		token, err := applyThroughWatermark(waitCtx, events, fail, entities, changed, instance, currentToken, board.Live.Watermark)
+		token, err := applyEventsUpToScoreboardWatermark(waitCtx, events, fail, entities, changed, instance, currentToken, board.Live.Watermark)
 		cancelWait()
 		if err != nil {
 			return err
@@ -345,7 +341,7 @@ func (c *Client) consume(ctx context.Context, id int, base string, retained map[
 	}
 }
 
-func applyThroughWatermark(ctx context.Context, events <-chan feedEvent, fail <-chan error, entities map[string]map[string][]byte, changed map[string]map[string]struct{}, instance, token, watermark string) (string, error) {
+func applyEventsUpToScoreboardWatermark(ctx context.Context, events <-chan feedEvent, fail <-chan error, entities map[string]map[string][]byte, changed map[string]map[string]struct{}, instance, token, watermark string) (string, error) {
 	for token != watermark {
 		select {
 		case <-ctx.Done():
@@ -374,10 +370,7 @@ func applyThroughWatermark(ctx context.Context, events <-chan feedEvent, fail <-
 	return token, nil
 }
 
-// A restarted engine publishes a complete team catalogue with new identity spelling.
-// Keep the saved published view untouched while the fresh feed is staged, but do not
-// seed the new catalogue with IDs from the prior worker.
-func stageFreshTeamEntities(saved map[string]map[string][]byte) map[string]map[string][]byte {
+func stageReplayWithoutPreviousTeams(saved map[string]map[string][]byte) map[string]map[string][]byte {
 	staged := make(map[string]map[string][]byte, len(saved)+1)
 	for resource, values := range saved {
 		if resource == "teams" {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/adapters/sqlite"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/application"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/telemetry"
+	"github.com/mc-cari/codeforces-live-standings/backend/internal/transport/adminapi"
 	"github.com/mc-cari/codeforces-live-standings/backend/internal/transport/httpapi"
 )
 
@@ -49,7 +51,7 @@ func main() {
 		2100*time.Millisecond,
 		codeforces.WithRequestObserver(metrics),
 	)
-	sourceName := env("STANDINGS_SOURCE", "codeforces")
+	sourceName := env("STANDINGS_SOURCE", "livev3")
 	config := application.Config{
 		PollInterval: 4200 * time.Millisecond, RetentionPeriod: retentionPeriod,
 		MaxActiveContests: 3, SubmissionHistoryObserver: metrics,
@@ -80,6 +82,25 @@ func main() {
 		os.Exit(1)
 	}
 	go manager.RunCleanup(ctx, time.Hour)
+	collector, err := application.NewCollector(repository, upstream, manager, metrics)
+	if err != nil {
+		slog.Error("load collection settings failed", "error", err)
+		os.Exit(1)
+	}
+	go collector.Run(ctx)
+	adminServer := &http.Server{
+		Addr: env("ADMIN_LISTEN_ADDR", "127.0.0.1:8081"), ReadHeaderTimeout: 5 * time.Second,
+		Handler: adminapi.NewServer(collector, adminapi.Config{
+			AssetsDir: env("ADMIN_ASSETS_DIR", "../admin/dist"), Origin: os.Getenv("ADMIN_ORIGIN"),
+			AccessTeamDomain: os.Getenv("CF_ACCESS_TEAM_DOMAIN"), AccessAudience: os.Getenv("CF_ACCESS_AUDIENCE"), AllowedEmail: os.Getenv("ADMIN_EMAIL"), Development: os.Getenv("ADMIN_DEV_MODE") == "true",
+		}),
+	}
+	go func() {
+		if err := adminServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("admin listener failed", "address", adminServer.Addr, "error", err)
+			stop()
+		}
+	}()
 
 	metricsMux := http.NewServeMux()
 	metricsMux.Handle("/metrics", metrics.Handler())
@@ -116,6 +137,11 @@ func main() {
 		Addr:    env("LISTEN_ADDR", defaultListen),
 		Handler: httpapi.NewServer(provider, httpapi.Config{Metrics: metrics, TelemetryToken: os.Getenv("TELEMETRY_TOKEN"), AllowedOrigins: splitCSV(env("ALLOWED_ORIGINS", os.Getenv("ALLOWED_ORIGIN"))), MaxHandles: 200, MaxStreams: maxStreams}),
 	}
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		slog.Error("live backend bind failed", "address", server.Addr, "error", err)
+		os.Exit(1)
+	}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
@@ -125,10 +151,11 @@ func main() {
 		manager.Stop()
 		_ = server.Shutdown(shutdownCtx)
 		_ = metricsServer.Shutdown(shutdownCtx)
+		_ = adminServer.Shutdown(shutdownCtx)
 	}()
 
-	slog.Info("live backend listening", "addr", server.Addr)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	slog.Info("live backend listening", "address", listener.Addr().String())
+	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		slog.Error("server stopped", "error", err)
 		os.Exit(1)
 	}

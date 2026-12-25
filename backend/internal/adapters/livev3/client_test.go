@@ -47,7 +47,7 @@ func TestFreshTeamFeedReplacesRetainedLowercaseIdentityAfterStaging(t *testing.T
 		"teams":       {"alice": []byte(`{"data":{"id":"alice"}}`)},
 		"submissions": {"1": []byte(`{"data":{"id":"1"}}`)},
 	}
-	staged := stageFreshTeamEntities(published)
+	staged := stageReplayWithoutPreviousTeams(published)
 	if _, ok := published["teams"]["alice"]; !ok {
 		t.Fatal("staging changed the published view before the new feed completed")
 	}
@@ -193,7 +193,7 @@ func TestContestStateRemainsAuthoritativeDuringFinalization(t *testing.T) {
 func TestWatermarkWaitTimesOutWhenFeedIsIdle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 	defer cancel()
-	_, err := applyThroughWatermark(ctx, make(chan feedEvent), make(chan error),
+	_, err := applyEventsUpToScoreboardWatermark(ctx, make(chan feedEvent), make(chan error),
 		map[string]map[string][]byte{}, map[string]map[string]struct{}{}, "worker", "", "missing")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected watermark deadline, got %v", err)

@@ -51,7 +51,7 @@ func main() {
 		2100*time.Millisecond,
 		codeforces.WithRequestObserver(metrics),
 	)
-	sourceName := env("STANDINGS_SOURCE", "codeforces")
+	sourceName := env("STANDINGS_SOURCE", "livev3")
 	config := application.Config{
 		PollInterval: 4200 * time.Millisecond, RetentionPeriod: retentionPeriod,
 		MaxActiveContests: 3, SubmissionHistoryObserver: metrics,

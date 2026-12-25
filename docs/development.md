@@ -104,9 +104,9 @@ pnpm generate-demo
 ## Live streaming backend
 
 The live standings page can use the Go SSE backend by setting
-`NEXT_PUBLIC_LIVE_API_BASE_URL` to its public URL. The backend is in `backend/` and can be
-run locally with `cd backend && go run .` or deployed with `docker-compose.live.yml` behind a
-named Cloudflare Tunnel. Local runs bind metrics to `127.0.0.1:9090` by default; set
+`NEXT_PUBLIC_LIVE_API_BASE_URL` to its public URL. Run the backend with
+`docker-compose.live.yml` or [build the converter](#live-v3-engine) for local Go development.
+Local runs bind metrics to `127.0.0.1:9090` by default. Set
 `METRICS_LISTEN_ADDR` explicitly to a private-network address for remote scraping.
 Compose sets `:9090` inside the container without publishing the metrics port.
 
@@ -114,6 +114,7 @@ For the Raspberry Pi deployment, copy the root `.env.example` to `.env` and
 start the backend behind the Pi’s existing tunnel and reverse proxy:
 
 ```sh
+git submodule update --init vendor/live-v3
 cp .env.example .env
 docker compose -f docker-compose.live.yml up -d --build live-backend
 ```
@@ -123,12 +124,9 @@ exposes `/healthz` and `/readyz`. If you use the repository’s standalone
 `cloudflared` service on a different host, provide its tunnel token and target
 `http://live-backend:8080`.
 
-The backend keeps the active contest projection in memory and persists only new or changed
-submissions plus activation metadata in SQLite. It deliberately does not rewrite the full
-standings response on every poll; this keeps flash-storage writes bounded. Use an SSD for
-continuous operation when possible. RAM/tmpfs may be used for transient data, but the
-authoritative SQLite database should remain durable because Codeforces can omit older
-submissions from later responses.
+The backend keeps active standings in memory. SQLite stores collection settings and metrics.
+With direct polling, it also stores submission changes and activation metadata, since
+Codeforces can omit older submissions from later responses.
 
 ## Vercel deployment
 
@@ -148,13 +146,13 @@ countdowns, and basic loading reliability. Lifetime usage totals are persisted i
 Alloy scrapes a private metrics listener and forwards to your existing Grafana destination.
 See [deployment, dashboard import, and metric definitions](../monitoring/README.md).
 
-## Alternative live-v3 engine
+## Live-v3 engine
 
-Go owns the shared sessions, friend filtering, activation routes, SSE, and telemetry for both sources. Select `STANDINGS_SOURCE=codeforces` (default) for direct polling or `STANDINGS_SOURCE=livev3` for authoritative live-v3 scoring. The selection is fixed at startup.
+Go owns the shared sessions, friend filtering, activation routes, SSE, and telemetry for both sources. The default is live-v3 scoring. Set `STANDINGS_SOURCE=codeforces` to use direct polling. The selection is fixed at startup.
 
-Run `git submodule update --init vendor/live-v3`, then `docker compose -f docker-compose.live-v3.yml up --build -d`. The optional image contains Go, a JVM, and the standard CDS converter from the pinned fork. Go automatically starts one converter child process per active contest, shared by all viewers, with a private loopback listener. There is no application-specific Kotlin service or Docker-daemon dependency.
+The backend image includes Go, the admin dashboard, a JVM, and the standard CDS converter from the pinned fork. Go starts one converter process per active contest. All viewers share that process, which listens on loopback. Use `docker-compose.live-v3.yml` to run a separate comparison instance on port 8091.
 
-For a local deployment, build `:cds-converter:installDist -Plive.dev.embedFrontend=false` in `vendor/live-v3`, then set `LIVE_V3_CONVERTER` to the absolute path of `src/cds-converter/build/install/cds-converter/bin/cds-converter`. `CF_API_BASE_URL`, `CF_MANAGER_MODE`, `CF_API_KEY`, and `CF_API_SECRET` configure ingestion. `JAVA_OPTS` bounds each worker's JVM memory. At most three contests can run concurrently.
+For a local Go run, build `./gradlew :cds-converter:installDist -Plive.dev.embedFrontend=false` in `vendor/live-v3`. From `backend`, run `LIVE_V3_CONVERTER=/absolute/path/to/cds-converter go run .` using the executable in `src/cds-converter/build/install/cds-converter/bin` within the submodule. `CF_API_BASE_URL`, `CF_MANAGER_MODE`, `CF_API_KEY`, and `CF_API_SECRET` configure ingestion. `LIVE_V3_JAVA_OPTS` sets the JVM options in Compose. At most three contests can run concurrently.
 
 Go consumes individual CLICS events and coalesces scoreboard requests. The optional `x_live=true` extension carries native custom fields, judging progress, a feed-instance identifier, and a scoreboard event watermark. The adapter stages replay and publishes only a view reconciled with the matching calculated scoreboard. Duplicate content is ignored, existing IDs can change, explicit deletions remove records, and omitted replay entities remain retained. `include_unofficial=true` exposes supported unofficial calculated rows and engine tie ranks; default CLICS responses keep their standard shape and eligibility.
 

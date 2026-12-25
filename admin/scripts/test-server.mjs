@@ -11,7 +11,7 @@ const goAdminServer = spawn(executable, [], {
  env: {...process.env, DATA_DIR:dataDir, ADMIN_DEV_MODE:'true',
  ADMIN_ORIGIN:'http://127.0.0.1:4321', ADMIN_LISTEN_ADDR:'127.0.0.1:4321',
  LISTEN_ADDR:'127.0.0.1:14320', METRICS_LISTEN_ADDR:'127.0.0.1:14321',
- CF_API_BASE_URL:'http://127.0.0.1:1/'},
+ STANDINGS_SOURCE:'codeforces', CF_API_BASE_URL:'http://127.0.0.1:1/'},
 });
 goAdminServer.on('error', error => { console.error(error); process.exitCode = 1; });
 goAdminServer.on('exit', code => { rmSync(dataDir, {recursive:true, force:true}); process.exit(code || 0); });

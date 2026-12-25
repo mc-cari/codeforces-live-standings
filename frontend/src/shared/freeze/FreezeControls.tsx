@@ -1,8 +1,6 @@
 import type { useFreeze } from './useFreeze';
 import { useRef } from 'react';
 
-export const formatFreezeTime = (seconds: number) => `${Math.floor(seconds / 3600).toString().padStart(2, '0')}:${Math.floor(seconds % 3600 / 60).toString().padStart(2, '0')}`;
-
 export default function FreezeControls({ freeze }: { freeze: ReturnType<typeof useFreeze> }) {
   const nextButton = useRef<HTMLButtonElement>(null);
   if (freeze.warning) return <p role="status" className="border-b border-[#7a5b19] bg-[#3b2c0d] px-4 py-2 text-sm text-[#ffe8a3]">{freeze.warning}</p>;

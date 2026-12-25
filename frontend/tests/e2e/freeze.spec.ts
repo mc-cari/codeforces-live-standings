@@ -94,24 +94,21 @@ test('setup validates freeze minutes and passes settings to the selected route',
   await expect(page.getByText('Freeze test contest', { exact: true }).first()).toBeVisible();
   await page.getByPlaceholder('your_handle,second_handle,').fill('alpha,beta');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByLabel('Freeze standings', { exact: true }).check();
   const input = page.getByLabel('Freeze minutes');
+  await expect(input).toBeVisible();
+  await expect(input).toBeDisabled();
   await expect(input).toHaveValue('60');
+  await expect(page.getByRole('button', { name: 'Share setup' })).toHaveCount(0);
+  await page.getByLabel('Freeze standings', { exact: true }).check();
+  await expect(input).toBeEnabled();
   await input.fill('120');
   await expect(page.getByRole('button', { name: 'Start Replay' })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Share setup' })).toBeDisabled();
   await input.fill('0.5');
   await expect(page.getByRole('button', { name: 'Start Replay' })).toBeDisabled();
   await input.fill('60');
-  await expect(page.getByText('Freezes at 01:00 from contest start.')).toBeVisible();
-  await page.getByRole('button', { name: 'Share setup' }).click();
-  await expect(page.getByText('Link copied.', { exact: true })).toBeVisible();
-  const shared = new URL((await page.evaluate(() => sessionStorage.getItem('copiedSetup')))!);
-  expect(shared.pathname).toBe('/contests/1735/replay');
-  expect(shared.searchParams.get('freezeMinutes')).toBe('60');
-  expect(shared.searchParams.get('h')).toBeTruthy();
   await page.getByRole('button', { name: 'Start Replay' }).click();
-  await expect(page).toHaveURL(/freezeMinutes=60/);
+  await expect(page).toHaveURL((url) => url.pathname === '/contests/1735/replay'
+    && url.searchParams.get('freezeMinutes') === '60' && Boolean(url.searchParams.get('h')));
 });
 
 test('malformed freeze URL disables freezing with a warning', async ({ page }) => {

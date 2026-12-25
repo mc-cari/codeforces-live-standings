@@ -31,7 +31,7 @@ export default function LiveSubmission({
         ? 'relative grid min-w-0 h-full items-center grid-cols-[2rem_minmax(0,1fr)_3rem_3rem] border-b border-gray-800/30 px-2'
         : 'relative flex min-w-0 h-full flex-row border-b border-gray-800/30'} hover:bg-gray-800/30 transition-all ${
         isNew || isTesting ? 'bg-blue-900/20' : ''
-      } ${compact && isNew ? 'broadcast-submission-enter' : ''}`}
+      }`}
     >
       <a
         href={submissionUrl}

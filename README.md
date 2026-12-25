@@ -63,7 +63,7 @@ provisional results that can still change. Practice submissions do not block rev
 continues while contest verdicts remain pending. Replay offers the same override at the end of its
 timeline.
 
-**Share setup** copies a link from setup or either viewer. Links preserve the contest, selected
+**Share setup** copies a link from either viewer. Links preserve the contest, selected
 participants, `freezeMinutes`, and `freezeView=unfrozen` when used. Replay sharing also includes
 the current playback time, speed, and play state. If clipboard access is unavailable, a selectable
 link appears. Links without freeze settings retain the default unfrozen behavior; invalid freeze

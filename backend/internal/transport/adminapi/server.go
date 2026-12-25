@@ -1,4 +1,3 @@
-// Package adminapi is mounted exclusively on the private admin listener.
 package adminapi
 
 import (

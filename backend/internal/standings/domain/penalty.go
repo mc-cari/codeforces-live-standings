@@ -1,7 +1,5 @@
 package domain
 
-// ResolveICPCPenalty learns from complete official rows, before friend filtering.
-// Missing or conflicting evidence never replaces an already learned rule.
 func (s *Standings) ResolveICPCPenalty(previous *Standings) {
 	if s.Authoritative || s.Contest.Type != "ICPC" {
 		return
@@ -25,7 +23,6 @@ func (s *Standings) ResolveICPCPenalty(previous *Standings) {
 			if result.Points <= 0 {
 				continue
 			}
-			// Zero/missing timestamps cannot supply reliable evidence here.
 			if result.BestSubmissionTimeSecs <= 0 || result.RejectedAttemptCount < 0 {
 				valid = false
 				break

@@ -59,10 +59,10 @@ export const useContestDetails = (
           ranks.set(`${user.handle} (practice)`, user.rank);
         });
         setUserRank(ranks);
-      } catch (error) {
+      } catch {
         if (!controller.signal.aborted) {
           setUserRank(new Map());
-          console.warn('Codeforces user ranks unavailable.', { error });
+          console.debug('Codeforces user ranks unavailable.', { handleCount: userHandles.length });
         }
       }
     };

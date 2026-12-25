@@ -321,7 +321,6 @@ export default function ReplayPage() {
       Math.max(windowStart, windowEnd - REPLAY_RELEASE_BATCH_SIZE), windowEnd,
     );
     releasedEvents.forEach((submission) => {
-      // Keep the latest challenged verdict visible throughout playback.
       if (submission.verdict === 'CHALLENGED' || judgingJobs.current.has(submission.id)) return;
       const totalTests = submission.verdict === 'OK'
         ? Math.max(1, submission.passedTestCount)

@@ -13,7 +13,6 @@ export interface LiveContestGateway {
   getUsers(handles: string[], signal?: AbortSignal): Promise<User[]>;
 }
 
-// Application-owned messages: transport adapters map their DTOs into these models.
 export type LiveSnapshot = {
   hacksReplace?: boolean;
   hacks?: Hack[];

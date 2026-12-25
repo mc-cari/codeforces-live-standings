@@ -214,12 +214,12 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	statusFetched := statusErr == nil
 	changed := make(map[int]struct{})
 	if statusErr == nil {
-		session.observeSubmissionHistory(status)
+		session.observePreviouslySeenSubmissionOmissions(status)
 		if count, err := session.repository.SaveSubmissions(contestID, status); err != nil {
 			statusErr = err
 		} else {
 			if count > 0 {
-				slog.Info("submissions reconciled", "contest", contestID, "changed", count)
+				slog.Debug("submissions reconciled", "contest_id", contestID, "changed_count", count)
 			}
 			session.mu.Lock()
 			for _, submission := range status {
@@ -256,8 +256,9 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 		}
 	}
 	if statusErr != nil || standingsErr != nil {
-		slog.Warn("contest poll incomplete", "contest", contestID, "status_error", statusErr, "standings_error", standingsErr)
-		session.markStale(errors.Join(statusErr, standingsErr))
+		if session.markStale(errors.Join(statusErr, standingsErr)) && ctx.Err() == nil {
+			slog.Warn("contest poll incomplete", "contest_id", contestID, "status_error", statusErr, "standings_error", standingsErr)
+		}
 		return true
 	}
 	finished := strings.EqualFold(standings.Contest.Phase, "FINISHED")
@@ -274,7 +275,7 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	session.mu.RUnlock()
 	revision, err := session.repository.BumpRevision(contestID, standings.Contest.Phase, readyToFinish, now)
 	if err != nil {
-		slog.Error("revision update failed", "error", err)
+		slog.Error("contest revision update failed", "contest_id", contestID, "error", err)
 		session.markStale(err)
 		return true
 	}
@@ -301,9 +302,7 @@ func (session *Session) poll(ctx context.Context, gateway PollingGateway) bool {
 	return true
 }
 
-// observeSubmissionHistory compares IDs before merging the latest response.
-// Counts alone cannot detect an older submission replaced by a newly arriving one.
-func (session *Session) observeSubmissionHistory(status []domain.Submission) {
+func (session *Session) observePreviouslySeenSubmissionOmissions(status []domain.Submission) {
 	returned := make(map[int]struct{}, len(status))
 	for _, submission := range status {
 		returned[submission.ID] = struct{}{}
@@ -322,9 +321,9 @@ func (session *Session) observeSubmissionHistory(status []domain.Submission) {
 		session.historyObserver.ObserveSubmissionHistory(missing)
 	}
 	if missing > 0 && !session.historyIncomplete {
-		slog.Warn("Codeforces submission history incomplete", "contest", contestID, "missing", missing, "returned", len(returned), "retained", retained)
+		slog.Warn("Codeforces submission history incomplete", "contest_id", contestID, "missing", missing, "returned", len(returned), "retained", retained)
 	} else if missing == 0 && session.historyIncomplete {
-		slog.Info("Codeforces submission history recovered", "contest", contestID, "returned", len(returned), "retained", retained)
+		slog.Info("Codeforces submission history recovered", "contest_id", contestID, "returned", len(returned), "retained", retained)
 	}
 	session.historyIncomplete = missing > 0
 }
@@ -341,14 +340,16 @@ func (session *Session) broadcast(changed map[int]struct{}, recovered bool) {
 	}
 }
 
-func (session *Session) markStale(err error) {
+func (session *Session) markStale(err error) bool {
 	session.mu.Lock()
+	becameStale := !session.stale
 	session.stale = true
 	if err != nil {
 		session.latestError = err.Error()
 	}
 	session.mu.Unlock()
 	session.broadcastState("stale")
+	return becameStale
 }
 
 func (session *Session) broadcastState(state string) {
@@ -405,7 +406,6 @@ func (session *Session) runStreaming(ctx context.Context, source StreamingGatewa
 				session.entities = nil
 				session.finishedAt = time.Now()
 			}
-			// Replacement snapshots also express explicit deletions and replay recovery.
 			for subscriber := range session.subscribers {
 				session.offer(subscriber, session.snapshotLocked(subscriber), true)
 			}
@@ -417,10 +417,9 @@ func (session *Session) runStreaming(ctx context.Context, source StreamingGatewa
 		if finished, _ := session.Status(); finished {
 			return
 		}
-		if err != nil {
-			slog.Warn("contest source disconnected", "contest", session.Contest().ID, "error", err)
+		if session.markStale(err) {
+			slog.Warn("contest source disconnected", "contest_id", session.Contest().ID, "error", err)
 		}
-		session.markStale(err)
 		select {
 		case <-ctx.Done():
 			return
@@ -484,8 +483,6 @@ func (session *Session) hacksIncompleteLocked() bool {
 	if session.standings.Authoritative {
 		return false
 	}
-	// Missing hacks cannot be attributed to a defender. Check every row so a
-	// defender-only subscription still sees incomplete coverage.
 	type totals struct{ successful, unsuccessful int }
 	byParty := make(map[string]totals)
 	for _, hack := range session.hacks {

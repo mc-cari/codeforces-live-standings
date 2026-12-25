@@ -113,7 +113,6 @@ func decorateSubmissions(all map[int]Submission, handles HandleSet, standings St
 	return result
 }
 
-// PartyIdentity identifies a contest entry independent of display name or handle casing.
 func PartyIdentity(party Party) string {
 	if party.TeamID != 0 {
 		return "team:" + strconv.Itoa(party.TeamID) + ":" + party.ParticipantType
@@ -232,7 +231,6 @@ func penalized(verdict string) bool {
 	}
 }
 
-// SameParty accepts either a matching team label or a shared member identity.
 func SameParty(first, second Party) bool {
 	if first.ParticipantType != second.ParticipantType {
 		return false

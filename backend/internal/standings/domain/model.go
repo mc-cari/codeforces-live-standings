@@ -56,7 +56,6 @@ type RanklistRow struct {
 	LastSubmissionTimeSecs int             `json:"lastSubmissionTimeSeconds"`
 }
 
-// PenaltyRule stores only an explicit or evidence-backed rule; defaults are not learned.
 type PenaltyRule struct {
 	Minutes int    `json:"minutes"`
 	Source  string `json:"source"`
@@ -87,7 +86,6 @@ type Submission struct {
 	NumberOfProblems    int     `json:"numberOfProblems,omitempty"`
 }
 
-// Hack deliberately excludes test contents and judge protocols.
 type Hack struct {
 	ID                  int     `json:"id"`
 	CreationTimeSeconds int64   `json:"creationTimeSeconds"`

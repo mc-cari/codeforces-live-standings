@@ -10,6 +10,24 @@ export class RequestQueueCapacityError extends Error {
   }
 }
 
+export class CodeforcesRequestFailure extends Error {
+  constructor(cause: unknown) {
+    super('Codeforces request failed', { cause });
+  }
+}
+
+export function codeforcesErrorContext(error: unknown): DebugContext {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined;
+  return {
+    errorKind: error instanceof SyntaxError ? 'invalid_response'
+      : error instanceof Error && error.name === 'TimeoutError' ? 'timeout'
+        : error instanceof Error && error.name === 'AbortError' ? 'canceled'
+          : 'unexpected_error',
+    ...(typeof code === 'string' && /^(?:UND_ERR_[A-Z_]+|E[A-Z]{2,20})$/.test(code) ? { errorCode: code } : {}),
+  };
+}
+
 export default class RequestCoordinator {
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
@@ -153,11 +171,11 @@ export default class RequestCoordinator {
             durationMilliseconds,
             activeRequests: this.activeRequests,
             queuedRequests: this.queuedRequests,
-            error,
+            ...codeforcesErrorContext(error),
           };
           this.debug('Codeforces request failed.', context);
           if (this.productionLoggingEnabled) this.errorLogger('Codeforces request failed.', context);
-          rejectRequest(error);
+          rejectRequest(new CodeforcesRequestFailure(error));
         })
         .finally(() => {
           this.activeRequests -= 1;
@@ -173,11 +191,11 @@ export default class RequestCoordinator {
         queueWaitMilliseconds: this.now() - enqueuedAt,
         activeRequests: this.activeRequests,
         queuedRequests: this.queuedRequests,
-        error,
+        ...codeforcesErrorContext(error),
       };
       this.debug('Codeforces request failed before start.', context);
       if (this.productionLoggingEnabled) this.errorLogger('Codeforces request failed before start.', context);
-      rejectRequest(error);
+      rejectRequest(new CodeforcesRequestFailure(error));
       this.inFlight.delete(key);
     });
     return scheduled;

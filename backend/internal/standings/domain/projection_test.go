@@ -138,7 +138,6 @@ func TestAuthoritativeICPCProjectionGroupsEqualSolvedAndPenalty(t *testing.T) {
 	}
 }
 
-// Expected scores come from contest.standings, including its rejectedAttemptCount.
 func TestMissingRowsMatchCodeforcesDurationScoring(t *testing.T) {
 	cases := []struct {
 		name              string

@@ -13,16 +13,15 @@ def docker(*args):
     return subprocess.check_output(["docker", *args], text=True)
 
 def request(name, port, path, method="GET", body="", origin=""):
-    # Supply all HTTP bytes over stdin; never interpolate payloads into shell code.
-    data = f"{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n"
+    request_stdin = f"{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n"
     if body:
-        data += f"Content-Type: application/json\r\nContent-Length: {len(body.encode())}\r\n"
+        request_stdin += f"Content-Type: application/json\r\nContent-Length: {len(body.encode())}\r\n"
     if origin:
-        data += f"Origin: {origin}\r\n"
-    data += "\r\n" + body
+        request_stdin += f"Origin: {origin}\r\n"
+    request_stdin += "\r\n" + body
     return subprocess.check_output(
         ["docker", "exec", "-i", name, "bash", "-c", f"exec 3<>/dev/tcp/127.0.0.1/{port}; cat >&3; cat <&3"],
-        input=data, text=True, timeout=30,
+        input=request_stdin, text=True, timeout=30,
     )
 
 def check(response, code, content=""):

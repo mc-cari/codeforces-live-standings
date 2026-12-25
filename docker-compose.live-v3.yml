@@ -2,7 +2,7 @@ services:
   live-backend:
     build:
       context: .
-      dockerfile: backend/Dockerfile.live-v3
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     ports:
       - "${LIVE_V3_PORT:-8091}:8080"
@@ -12,8 +12,7 @@ services:
       LISTEN_ADDR: :8080
       METRICS_LISTEN_ADDR: :9090
       MAX_SSE_CONNECTIONS: ${MAX_SSE_CONNECTIONS:-128}
-      STANDINGS_SOURCE: livev3
-      LIVE_V3_CONVERTER: /opt/live-v3/bin/cds-converter
+      ADMIN_LISTEN_ADDR: 127.0.0.1:8081
       CF_API_BASE_URL: ${CF_API_BASE_URL:-https://codeforces.com/api/}
       CF_MANAGER_MODE: ${CF_MANAGER_MODE:-false}
       CF_API_KEY: ${CF_API_KEY:-}

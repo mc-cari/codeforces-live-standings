@@ -31,6 +31,6 @@ pnpm dev
 
 The app runs at [localhost:3000](http://localhost:3000). See the [development and deployment guide](docs/development.md) for Codeforces credentials, tests, and hosting.
 
-- [Go backend](docs/development.md#live-streaming-backend) streams live updates. It supports direct Codeforces polling and [Live v3](docs/development.md#alternative-live-v3-engine).
+- [Go backend](docs/development.md#live-streaming-backend) streams live updates using [Live v3](docs/development.md#live-v3-engine) by default, with direct Codeforces polling available as an option.
 - [Private admin](docs/development.md#automatic-collection-admin) can start collecting public contests before viewers arrive.
 - [Monitoring](monitoring/README.md) covers backend metrics and Grafana.

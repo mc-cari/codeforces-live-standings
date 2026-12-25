@@ -147,7 +147,8 @@ Run backend `go test -race ./...` and frontend `pnpm test`, `pnpm lint`, and
 For an isolated Docker integration check:
 
 ```sh
-docker build -t cf-usage-metrics-check ./backend
+git submodule update --init vendor/live-v3
+docker build -f backend/Dockerfile -t cf-usage-metrics-check .
 python3 monitoring/smoke.py
 ```
 

@@ -1,6 +1,6 @@
 type Settings = { mode: string; selectedContestIds: number[] };
 type Contest = { id: number; name: string; phase: string; startTimeSeconds: number; collectionState: string; lastSuccessfulPoll: string; latestError: string };
-type Status = { contests: Contest[]; discoveryUpdatedAt: string; discoveryStale: boolean; latestError: string; waiting: number; capacity: number };
+type Status = { contests: Contest[]; discoveryUpdatedAt: string; discoveryStale: boolean; latestError: string; waiting: number; capacity: number; occupiedSlots: number };
 const form = document.querySelector<HTMLFormElement>('#settings')!;
 const controls = document.querySelector<HTMLFieldSetElement>('#controls')!;
 const mode = document.querySelector<HTMLSelectElement>('#mode')!;
@@ -35,8 +35,7 @@ function cell(parent: HTMLElement, text: string, tag = 'td') { const el = docume
 function render(status: Status) {
  const focusedId = document.activeElement instanceof HTMLInputElement ? document.activeElement.dataset.contest : undefined;
  document.querySelector('#discovery')!.textContent = `Discovery ${status.discoveryStale ? 'stale' : 'up to date'} · Last success: ${date(status.discoveryUpdatedAt)}`;
- const active = status.contests.filter(c => c.collectionState === 'live' || c.collectionState === 'stale').length;
- document.querySelector('#capacity')!.textContent = `${active} / ${status.capacity} collection slots in use${status.waiting ? ` · ${status.waiting} waiting for capacity. Existing sessions will finish first.` : ''}`;
+ document.querySelector('#capacity')!.textContent = `${status.occupiedSlots} / ${status.capacity} collection slots in use${status.waiting ? ` · ${status.waiting} waiting for capacity. Existing sessions will finish first.` : ''}`;
  document.querySelector('#discovery-error')!.textContent = status.latestError;
  tbody.replaceChildren();
  const rows = [...status.contests];

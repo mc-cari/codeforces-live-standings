@@ -3,10 +3,11 @@ package application
 import (
 	"context"
 	"errors"
-	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mc-cari/codeforces-live-standings/backend/internal/standings/domain"
 )
 
 type settingsMemory struct {
@@ -193,6 +194,83 @@ func TestDiscoveryFailureDoesNotActivateStaleSchedule(t *testing.T) {
 	}
 	if len(m.Sessions()) != 0 || !c.Status().DiscoveryStale || c.Status().LatestError == "" {
 		t.Fatal("stale discovery activated a contest")
+	}
+}
+
+func TestDisablingContestsClearsWaitingStatusWhenDiscoveryFails(t *testing.T) {
+	ctx := context.Background()
+	c, gateway, _, _, now := collectionFixture(t, []domain.Contest{
+		{ID: 1, Phase: "CODING"}, {ID: 2, Phase: "CODING"}, {ID: 3, Phase: "CODING"},
+		{ID: 4, Phase: "CODING"}, {ID: 5, Phase: "CODING"},
+	})
+	recorder := &collectionRecorder{}
+	c.observer = recorder
+	if err := c.Update(ctx, CollectionSettings{Mode: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Status().Waiting; got != 2 {
+		t.Fatalf("waiting = %d, want 2", got)
+	}
+	gateway.mu.Lock()
+	gateway.err = errors.New("discovery unavailable")
+	gateway.mu.Unlock()
+	*now = now.Add(time.Minute)
+	if err := c.Update(ctx, CollectionSettings{Mode: "selected", SelectedContestIDs: []int{5}}); err != nil {
+		t.Fatal(err)
+	}
+	status := c.Status()
+	if status.Waiting != 1 || recorder.waiting != 1 || !status.DiscoveryStale || status.LatestError == "" {
+		t.Fatalf("unexpected status after failed discovery: %+v; metric waiting = %d", status, recorder.waiting)
+	}
+	if status.Contests[3].CollectionState != "idle" || status.Contests[4].CollectionState != "waiting" {
+		t.Fatalf("unexpected collection states: %+v", status.Contests)
+	}
+}
+
+type blockedCollectionGateway struct {
+	*collectionGateway
+	initialStarted chan struct{}
+}
+
+func (g blockedCollectionGateway) InitialUpdate(ctx context.Context, _ int) (ContestUpdate, error) {
+	close(g.initialStarted)
+	<-ctx.Done()
+	return ContestUpdate{}, ctx.Err()
+}
+
+func TestCollectionStatusCountsPendingActivation(t *testing.T) {
+	gateway := blockedCollectionGateway{&collectionGateway{}, make(chan struct{})}
+	manager := NewManager(nil, gateway, Config{MaxActiveContests: 1})
+	t.Cleanup(manager.Stop)
+	collector, err := NewCollector(&settingsMemory{value: DefaultCollectionSettings()}, gateway, manager, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := manager.Activate(ctx, 1)
+		done <- err
+	}()
+	select {
+	case <-gateway.initialStarted:
+	case <-ctx.Done():
+		t.Fatal("activation did not start")
+	}
+	status := collector.Status()
+	if status.OccupiedSlots != 1 || len(status.Contests) != 0 {
+		t.Fatalf("the pending activation should occupy one slot without a contest row: %+v", status)
+	}
+	if _, _, err := manager.Activate(ctx, 2); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("activation error = %v, want ErrCapacity", err)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("activation error = %v, want context.Canceled", err)
+	}
+	if got := collector.Status().OccupiedSlots; got != 0 {
+		t.Fatalf("occupied slots = %d after cancellation, want 0", got)
 	}
 }
 func TestConcurrentAutomaticAndViewerActivationShareSession(t *testing.T) {

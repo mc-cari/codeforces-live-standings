@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -18,6 +19,10 @@ type CollectionSettings struct {
 
 func DefaultCollectionSettings() CollectionSettings {
 	return CollectionSettings{Mode: "off", SelectedContestIDs: []int{}}
+}
+
+func (s CollectionSettings) collects(contestID int) bool {
+	return s.Mode == "all" || (s.Mode == "selected" && slices.Contains(s.SelectedContestIDs, contestID))
 }
 func (s CollectionSettings) Validate() error {
 	if s.Mode != "off" && s.Mode != "selected" && s.Mode != "all" {
@@ -57,6 +62,7 @@ type CollectionStatus struct {
 	LatestError        string              `json:"latestError"`
 	Waiting            int                 `json:"waiting"`
 	Capacity           int                 `json:"capacity"`
+	OccupiedSlots      int                 `json:"occupiedSlots"`
 }
 type Collector struct {
 	opMu             sync.Mutex
@@ -103,18 +109,22 @@ func (c *Collector) Update(ctx context.Context, settings CollectionSettings) err
 	}
 	c.mu.Lock()
 	c.settings = settings
+	waiting := 0
+	for id, state := range c.states {
+		if !settings.collects(id) {
+			delete(c.states, id)
+			delete(c.activationErrors, id)
+		} else if state == "waiting" {
+			waiting++
+		}
+	}
+	c.waiting = waiting
 	c.mu.Unlock()
 	slog.Info("collection settings saved", "mode", settings.Mode, "selected_count", len(settings.SelectedContestIDs))
-	if settings.Mode == "off" {
-		c.mu.Lock()
-		c.states = map[int]string{}
-		c.activationErrors = map[int]string{}
-		c.waiting = 0
-		c.mu.Unlock()
-		if c.observer != nil {
-			c.observer.ObserveCollection(0, 0)
-		}
-	} else {
+	if c.observer != nil {
+		c.observer.ObserveCollection(waiting, 0)
+	}
+	if settings.Mode != "off" {
 		c.reconcile(ctx, false)
 	}
 	return nil
@@ -176,15 +186,11 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 		}
 		return contests[i].ID < contests[j].ID
 	})
-	selected := map[int]bool{}
-	for _, id := range settings.SelectedContestIDs {
-		selected[id] = true
-	}
 	states := map[int]string{}
 	activationErrors := map[int]string{}
 	waiting, failures := 0, 0
 	for _, contest := range contests {
-		if settings.Mode == "off" || (settings.Mode == "selected" && !selected[contest.ID]) || !RunningPhase(contest.Phase) {
+		if !RunningPhase(contest.Phase) || !settings.collects(contest.ID) {
 			continue
 		}
 		session, created, err := c.manager.ActivateRunning(ctx, contest.ID)
@@ -214,7 +220,7 @@ func (c *Collector) reconcile(ctx context.Context, force bool) {
 func (c *Collector) Status() CollectionStatus {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	status := CollectionStatus{Contests: []ContestCollection{}, DiscoveryUpdatedAt: c.updated, DiscoveryStale: c.updated.IsZero() || c.now().Sub(c.updated) >= time.Minute, LatestError: c.latestError, Waiting: c.waiting, Capacity: c.manager.config.MaxActiveContests}
+	status := CollectionStatus{Contests: []ContestCollection{}, DiscoveryUpdatedAt: c.updated, DiscoveryStale: c.updated.IsZero() || c.now().Sub(c.updated) >= time.Minute, LatestError: c.latestError, Waiting: c.waiting, Capacity: c.manager.config.MaxActiveContests, OccupiedSlots: c.manager.occupiedSlots()}
 	rows := map[int]ContestCollection{}
 	for _, contest := range c.contests {
 		if contest.Phase == "FINISHED" {

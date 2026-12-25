@@ -9,7 +9,7 @@ if (build.status !== 0) { rmSync(dataDir, {recursive:true,force:true}); process.
 const goAdminServer = spawn(executable, [], {
  cwd: new URL('../../backend/', import.meta.url), stdio: 'inherit',
  env: {...process.env, DATA_DIR:dataDir, ADMIN_DEV_MODE:'true',
- ADMIN_ORIGIN:'http://127.0.0.1:4321', ADMIN_LISTEN_ADDR:'127.0.0.1:4321',
+ ADMIN_ORIGIN:'http://127.0.0.1:14322', ADMIN_LISTEN_ADDR:'127.0.0.1:14322',
  LISTEN_ADDR:'127.0.0.1:14320', METRICS_LISTEN_ADDR:'127.0.0.1:14321',
  STANDINGS_SOURCE:'codeforces', CF_API_BASE_URL:'http://127.0.0.1:1/'},
 });

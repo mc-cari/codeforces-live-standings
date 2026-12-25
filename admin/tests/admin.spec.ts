@@ -1,12 +1,15 @@
 import { test, expect } from '@playwright/test';
 const contest = {id:42,name:'Codeforces Round 42',phase:'CODING',startTimeSeconds:1800000000,collectionState:'live',lastSuccessfulPoll:'2026-11-01T12:00:00Z',latestError:''};
-const status = {contests:[contest],discoveryUpdatedAt:'2026-11-01T12:00:00Z',discoveryStale:false,latestError:'',waiting:0,capacity:3};
+const status = {contests:[contest],discoveryUpdatedAt:'2026-11-01T12:00:00Z',discoveryStale:false,latestError:'',waiting:0,capacity:3,occupiedSlots:2};
 test('save, preserve selection across modes, and keep unsaved changes during timed refresh',async({page},testInfo)=>{
  await page.clock.install();
  let stored={mode:'off',selectedContestIds:[] as number[]};let discoveryCalls=0;
  await page.route('**/api/settings',async route=>{if(route.request().method()==='PUT')stored=route.request().postDataJSON();await route.fulfill({json:stored});});
  await page.route('**/api/contests',async route=>{discoveryCalls++;await route.fulfill({json:status});});
- await page.goto('/');await expect(page.getByLabel('Collect Codeforces Round 42')).toBeVisible();
+ const response = await page.goto('/');
+ expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+ await expect(page.locator('#capacity')).toContainText('2 / 3 collection slots in use');
+ await expect(page.getByLabel('Collect Codeforces Round 42')).toBeVisible();
  await page.getByLabel('Collection mode').selectOption('selected');await page.getByLabel('Collect Codeforces Round 42').check();
  await page.getByLabel('Collection mode').selectOption('all');await page.getByLabel('Collection mode').selectOption('off');
  await page.clock.fastForward(15000);await expect.poll(()=>discoveryCalls).toBeGreaterThan(1);

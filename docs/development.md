@@ -119,9 +119,8 @@ docker compose -f docker-compose.live.yml up -d --build live-backend
 ```
 
 The public route on the Pi reaches the backend at host port 8090. The service
-exposes `/healthz` and `/readyz`. For the private hostname, see the
-[admin guide](admin.md). If you use the repository’s standalone `cloudflared`
-service on a different host, provide its tunnel token and target
+exposes `/healthz` and `/readyz`. If you use the repository’s standalone
+`cloudflared` service on a different host, provide its tunnel token and target
 `http://live-backend:8080`.
 
 The backend keeps the active contest projection in memory and persists only new or changed
@@ -177,5 +176,3 @@ and 20 for Gym IDs.
 ## Automatic collection admin
 
 The separate Astro admin supports Off, Selected contests, and All public contests.
-See [admin deployment and development](admin.md) for Cloudflare Access setup,
-local development, settings, collection behavior, and rollout checks.

@@ -25,7 +25,6 @@ type Manager struct {
 	config     Config
 	mu         sync.Mutex
 	sessions   map[int]*Session
-	activating int
 	pending    map[int]chan struct{}
 	life       context.Context
 	cancel     context.CancelFunc
@@ -100,24 +99,15 @@ func (manager *Manager) activate(ctx context.Context, id int, runningOnly bool) 
 		manager.mu.Unlock()
 		return session, false, nil
 	}
-	active := manager.activating
-	for _, session := range manager.sessions {
-		finished, _ := session.Status()
-		if !finished {
-			active++
-		}
-	}
-	if active >= manager.config.MaxActiveContests {
+	if manager.occupiedSlotsLocked() >= manager.config.MaxActiveContests {
 		manager.mu.Unlock()
 		return nil, false, ErrCapacity
 	}
-	manager.activating++
 	manager.pending[id] = make(chan struct{})
 	manager.activeWG.Add(1)
 	manager.mu.Unlock()
 	defer func() {
 		manager.mu.Lock()
-		manager.activating--
 		close(manager.pending[id])
 		delete(manager.pending, id)
 		manager.activeWG.Done()
@@ -201,6 +191,26 @@ func (manager *Manager) Get(id int) *Session {
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
 	return manager.sessions[id]
+}
+
+func (manager *Manager) occupiedSlots() int {
+	manager.mu.Lock()
+	defer manager.mu.Unlock()
+	return manager.occupiedSlotsLocked()
+}
+
+func (manager *Manager) occupiedSlotsLocked() int {
+	occupied := len(manager.pending)
+	for id, session := range manager.sessions {
+		if manager.pending[id] != nil {
+			continue
+		}
+		finished, _ := session.Status()
+		if !finished {
+			occupied++
+		}
+	}
+	return occupied
 }
 
 func (manager *Manager) Cleanup(now time.Time) {

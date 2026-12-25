@@ -188,7 +188,7 @@ test('replay invalidates a failed share link when playback settings change', asy
 test('replay unfreeze retains the current position and speed', async ({ page }) => {
   await mocks(page);
   await page.goto(link('replay'));
-  await page.getByLabel('Replay timeline').fill('4000');
+  await page.getByRole('slider', { name: 'Replay timeline', exact: true }).fill('4000');
   await page.getByRole('combobox', { name: 'Speed' }).selectOption('15');
   await page.getByRole('button', { name: 'Unfreeze now' }).click();
   await expect(page.getByTestId('contest-ribbon')).toContainText('01:06:40');

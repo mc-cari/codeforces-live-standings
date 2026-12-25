@@ -13,14 +13,15 @@ export default function FreezeControls({ freeze }: { freeze: ReturnType<typeof u
   const quiet = `${action} text-[#c1d1e3] hover:text-white hover:underline`;
   return <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-[#35475d] bg-[#0b1726] px-3 py-1 text-[#edf4fc] sm:px-5">
     <div className="mr-auto flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 py-1.5">
-      <span className={freeze.provisional ? 'text-sm text-[#c1d1e3]' : 'text-sm font-semibold text-[#f5d58a]'} role="status" aria-live="polite">
+      <span className="text-sm font-semibold text-[#f5d58a]" role="status" aria-live="polite">
         {freeze.state === 'unfrozen' ? 'Standings unfrozen'
           : freeze.state === 'revealed' ? 'Reveal complete'
-            : freeze.state === 'revealing' ? (freeze.announcement || 'Reveal ready')
-              : 'Standings frozen'}
+            : freeze.provisional ? 'Provisional results'
+              : freeze.state === 'revealing' ? 'Revealing standings'
+                : 'Standings frozen'}
       </span>
+      {freeze.state === 'revealing' && <span className="sr-only" role="status" aria-live="polite">{freeze.announcement}</span>}
       {freeze.waitingForJudging && freeze.state !== 'unfrozen' && <span role="status" className="text-sm text-[#c1d1e3]">Waiting for judging</span>}
-      {freeze.provisional && <span role="status" aria-live="polite" className="order-first text-sm font-semibold text-[#f5d58a]">Provisional results</span>}
     </div>
     {freeze.state !== 'unfrozen' && <div className="flex min-w-0 flex-wrap items-center gap-2">
       {freeze.canOverride && <button className={secondary} onClick={() => {

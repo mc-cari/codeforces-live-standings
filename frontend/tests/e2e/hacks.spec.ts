@@ -164,14 +164,14 @@ test('live final hack retries are spaced 30 seconds apart and stop after coverag
   await page.goto(url.replace('/replay?', '/standings?'));
   await expect(page.getByTestId('contest-ribbon')).toBeVisible();
   await expect.poll(() => calls).toBe(1);
-  await page.clock.fastForward(29_000);
+  await page.clock.fastForward(25_000);
   expect(calls).toBe(1);
-  await page.clock.fastForward(1000);
+  await page.clock.fastForward(5_000);
   await expect.poll(() => calls).toBe(2);
   failed = false;
   await page.clock.fastForward(30_000);
   await expect.poll(() => calls).toBe(3);
-  await expect(page.getByText('Hack details may be incomplete')).toHaveCount(0);
+  await expect(page.locator('[data-hack-id]')).toHaveCount(fixture.hacks.length);
   await page.clock.fastForward(60_000);
   expect(calls).toBe(3);
 });

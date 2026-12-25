@@ -519,6 +519,7 @@ export default function ReplayPage() {
           <div className="h-full overflow-hidden rounded-sm broadcast-panel">
             <StandingsList
               pending={freeze.projection?.pending}
+              focusedParticipant={freeze.focusedParticipant}
               focused={freeze.focused}
               isVisible={mobilePanel === 'standings'}
               contestType={contestType as string}

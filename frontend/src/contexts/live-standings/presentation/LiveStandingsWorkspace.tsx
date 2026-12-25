@@ -138,6 +138,7 @@ export default function LiveStandingsWorkspace({
             <div className="broadcast-panel h-full w-full overflow-hidden rounded-sm">
               <StandingsList
                 pending={freeze.projection?.pending}
+                focusedParticipant={freeze.focusedParticipant}
                 focused={freeze.focused}
                 isVisible={mobilePanel === 'standings'}
                 contestType={contestType}

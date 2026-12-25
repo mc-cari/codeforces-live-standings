@@ -14,9 +14,9 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
   const router = useRouter();
   const config = parseFreeze(router.query.freezeMinutes, router.query.freezeView, standings?.contest.durationSeconds || 0);
   const identity = `${standings?.contest.id}/${config.cutoff}/${resetKey}`;
-  const [progress, setProgress] = useState({ identity, revealed: new Set<string>(), started: false, auto: false, forced: false, focused: '', announcement: '' });
+  const [progress, setProgress] = useState({ identity, revealed: new Set<string>(), started: false, auto: false, forced: false, focused: '', focusedParticipant: '', announcement: '' });
   const current = useMemo(() => progress.identity === identity ? progress : {
-    identity, revealed: new Set<string>(), started: false, auto: false, forced: false, focused: '', announcement: '',
+    identity, revealed: new Set<string>(), started: false, auto: false, forced: false, focused: '', focusedParticipant: '', announcement: '',
   }, [progress, identity]);
   const active = config.cutoff !== undefined && elapsed >= config.cutoff && !config.unfrozen;
   const [lastBoardSeenBeforeFreeze, setLastBoardSeenBeforeFreeze] = useState<{
@@ -47,7 +47,7 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     if (!projection || !ready || !active) return;
     const target = nextPending(projection);
     setProgress({ ...current, started: true, revealed: target ? new Set([...current.revealed, target.key]) : current.revealed,
-      focused: target?.key || '', announcement: target ? `Revealed ${target.name}, ${target.hack ? 'hack on' : 'problem'} ${target.problem}.` : incomplete ? '' : 'Reveal complete.' });
+      focused: target?.key || '', focusedParticipant: target?.name || '', announcement: target ? `Revealed ${target.name}, ${target.hack ? 'hack on' : 'problem'} ${target.problem}.` : incomplete ? '' : 'Reveal complete.' });
   }, [projection, ready, active, current, incomplete]);
   useEffect(() => {
     if (!current.auto || complete || !active || !ready || !projection || !nextPending(projection)) return;
@@ -55,7 +55,7 @@ export function useFreeze(standings: ReplayStandings | undefined, events: Replay
     return () => window.clearTimeout(timer);
   }, [current.auto, complete, active, ready, next, projection]);
   return {
-    ...config, active, revealed: current.revealed, projection: display, focused: active ? current.focused : '', announcement: complete ? 'Reveal complete' : current.announcement,
+    ...config, active, revealed: current.revealed, projection: display, focused: active ? current.focused : '', focusedParticipant: active ? current.focusedParticipant : '', announcement: complete ? 'Reveal complete' : current.announcement,
     state: config.unfrozen ? 'unfrozen' : !active ? 'scheduled' : complete ? 'revealed' : current.started ? 'revealing' : 'frozen',
     auto: current.auto && !complete, finished: ready, next,
     provisional: current.forced && !finalReady,

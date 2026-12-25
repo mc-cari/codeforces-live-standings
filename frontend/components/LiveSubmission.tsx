@@ -14,6 +14,7 @@ export default function LiveSubmission({
   const isSystemJudging = 'status' in submission;
   const placement = isSystemJudging ? displayedPlacement : submission;
   const isWaitingForJudgment = isSystemJudging && submission.status === 'judging';
+  const isTesting = 'verdict' in submission && submission.verdict === 'TESTING';
   const verdict = 'verdict' in submission
     ? <Veredict veredict={submission.verdict} test={submission.passedTestCount} />
     : isWaitingForJudgment
@@ -29,7 +30,7 @@ export default function LiveSubmission({
       className={`${compact
         ? 'relative grid min-w-0 h-full items-center grid-cols-[2rem_minmax(0,1fr)_3rem_3rem] border-b border-gray-800/30 px-2'
         : 'relative flex min-w-0 h-full flex-row border-b border-gray-800/30'} hover:bg-gray-800/30 transition-all ${
-        isNew || (!isSystemJudging && submission.verdict === 'TESTING') ? 'motion-safe:animate-pulse bg-blue-900/20' : ''
+        isNew || isTesting ? 'bg-blue-900/20' : ''
       } ${compact && isNew ? 'broadcast-submission-enter' : ''}`}
     >
       <a
